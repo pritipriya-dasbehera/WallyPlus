@@ -1,0 +1,5 @@
+# Only for the tests beside the statement code: they build invented PDF and XLS files.
+# Not part of the app. Install with: pip install -r api/requirements.txt -r api/services/statements/requirements-test.txt
+pytest
+reportlab==5.1.3
+xlwt==1.3.0

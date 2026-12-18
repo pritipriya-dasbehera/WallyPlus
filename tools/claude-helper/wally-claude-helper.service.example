@@ -1,0 +1,59 @@
+# Example systemd unit. Copy to /etc/systemd/system/wally-claude-helper.service, replace YOUR_USER and the
+# /path/to placeholders, then:  sudo systemctl enable --now wally-claude-helper
+# Run it as a normal user, never as root. This can be the user that owns Claude Code's install, but the
+# helper does NOT use that user's own Claude settings or login: it has a Claude Code configuration folder
+# of its own (see "One-time sign-in" in README.md), so your normal ~/.claude is hidden from it completely.
+[Unit]
+Description=Wally AI helper (runs Claude Code jobs for Wally)
+After=network-online.target
+
+[Service]
+User=YOUR_USER
+# systemd makes /var/lib/wally-claude-helper, owned by User, and keeps it writable. Everything the helper and
+# Claude Code write lives there: CLAUDE_CONFIG_DIR holds Claude's settings, login and state (including
+# .claude.json), WALLY_HELPER_WORK the empty folder of each run.
+StateDirectory=wally-claude-helper
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/wally-claude-helper
+Environment=CLAUDE_CONFIG_DIR=/var/lib/wally-claude-helper/claude
+Environment=WALLY_HELPER_WORK=/var/lib/wally-claude-helper/work
+# Full path of claude (find it with `which claude` as YOUR_USER), because systemd's PATH usually lacks it.
+Environment=CLAUDE_BIN=/home/YOUR_USER/.local/bin/claude
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=/path/to/WallyPlus/tools/claude-helper
+ExecStart=/usr/bin/python3 /path/to/WallyPlus/tools/claude-helper/claude_helper.py
+# WALLY_HELPER_URL and the token come from .env next to the program. Keep it private: chmod 600 .env
+Restart=always
+RestartSec=5
+
+# Hide the rest of the machine. /home is empty for the helper; only Claude Code's program files and this
+# folder are visible. Adjust the two BindReadOnlyPaths to where Claude Code is installed
+# (check `readlink -f $(which claude)`).
+TemporaryFileSystem=/home:ro
+BindReadOnlyPaths=/home/YOUR_USER/.local/bin /home/YOUR_USER/.local/share/claude /path/to/WallyPlus/tools/claude-helper
+ProtectSystem=strict
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# MemoryDenyWriteExecute is deliberately NOT set: Claude Code runs on a JavaScript engine that needs
+# memory it can compile code into.
+
+[Install]
+WantedBy=multi-user.target
