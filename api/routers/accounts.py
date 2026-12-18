@@ -96,6 +96,7 @@ def delete_account(account_id: str, db: Annotated[Session, Depends(get_session)]
     move_to=none to leave them without an account (not possible while it has transfers)."""
     account = _get(db, account_id)
     use = _usage(db, account_id)
+    target = None
     if any(use.values()):
         if move_to is None:
             raise HTTPException(status_code=409, detail={"message": "This account is in use. Move its entries to another account first.", "usage": use})
@@ -115,6 +116,14 @@ def delete_account(account_id: str, db: Annotated[Session, Depends(get_session)]
         db.exec(update(RecurringTransaction).where(RecurringTransaction.account_id == account_id).values(account_id=target))
         db.exec(update(Transfer).where(Transfer.from_account == account_id).values(from_account=target))
         db.exec(update(Transfer).where(Transfer.to_account == account_id).values(to_account=target))
+    # Statements: what was read for this account moves with it (or to none), and its saved passwords go
+    from ..models.statements import SavedPassword, Statement, StatementFormat, StatementRow
+    db.exec(update(Statement).where(Statement.account_id == account_id).values(account_id=target))
+    db.exec(update(StatementRow).where(StatementRow.account_id == account_id).values(account_id=target))
+    db.exec(update(StatementRow).where(StatementRow.other_account == account_id).values(other_account=None))
+    db.exec(update(StatementFormat).where(StatementFormat.account_id == account_id).values(account_id=target))
+    for saved in db.exec(select(SavedPassword).where(SavedPassword.account_id == account_id)).all():
+        db.delete(saved)
     db.delete(account)
     db.commit()
     return {"ok": True}

@@ -11,6 +11,12 @@
 .pytest_cache
 .DS_Store
 tests
+# Tests kept beside the code are not part of the app
+api/**/test_*.py
+api/**/tests
+api/**/testkit.py
+api/**/testaccount.py
+api/**/requirements-test.txt
 scripts
 assets
 utils

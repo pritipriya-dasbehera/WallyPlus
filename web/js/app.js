@@ -144,6 +144,7 @@ async function startApp() {
     history.replaceState(null, "", location.pathname + (params.size ? "?" + params : ""));
   }
   await show(true);
+  import("./statements.js").then((m) => m.loadCount()).then(() => refresh({}));
   // Upgraded from 1.x: the welcome to 2.0, once for each person
   if (state.status && state.status.upgrade && state.status.me) (await import("./welcome.js")).welcomeOnce(state.status.upgrade);
   if (params.has("add")) { history.replaceState(null, "", location.pathname); (await add.get()).openAdd(); }

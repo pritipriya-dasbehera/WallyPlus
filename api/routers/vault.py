@@ -406,7 +406,7 @@ class Finish(BaseModel):
     count: int
 
 def _plain_count(db: Session) -> int:
-    # Accounts, transfers, references, attachments and links are not counted: turning encryption on is refused while any exist (conversion.encryption_blockers), so there is none to carry
+    # Accounts, transfers, references, attachments, links, friends and statements are not counted: turning encryption on is refused while any exist (conversion.encryption_blockers), so there is none to carry
     return sum(db.exec(select(func.count()).select_from(m)).one() for m in (Transaction, RecurringTransaction, Category, Tag, ImportRule, Budget))
 
 @router.post("/vault/convert/finish")

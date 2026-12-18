@@ -49,8 +49,79 @@ def read(data: bytes, password: str | None = None) -> Document:
     if not data:
         raise StatementError("unsupported", "The file is empty.")
     kind = sniff(data)
+    if kind == "xls" and _is_encrypted_office(data):
+        data = _decrypt_office(data, password)  # in memory only: no decrypted copy is ever written
+        kind = sniff(data)
+        if kind not in ("xlsx", "xls"):
+            raise StatementError("unsupported", "This protected Excel file could not be read.")
     return {"pdf": lambda: _pdf(data, password), "xlsx": lambda: _xlsx(data), "xls": lambda: _xls(data),
             "html": lambda: _html(data), "csv": lambda: _csv(data)}[kind]()
+
+
+# ---------- protected Excel files ----------
+
+def is_protected(data: bytes) -> bool:
+    """Does opening this file take a password? (A PDF with only an owner password opens without one, so that case is not
+    told apart here: the file is read without a password first by the caller, and only a refusal means it was needed.)"""
+    try:
+        kind = sniff(data)
+    except StatementError:
+        return False
+    if kind == "pdf":
+        return b"/Encrypt" in data
+    return kind == "xls" and _is_encrypted_office(data)
+
+
+def _is_encrypted_office(data: bytes) -> bool:
+    """An OLE file holding EncryptionInfo is a protected XLSX. An old XLS that is protected keeps its password marker
+    inside the workbook stream, which only msoffcrypto reads."""
+    if _OLE_ENCRYPTED in data:
+        return True
+    try:
+        import msoffcrypto
+        return bool(msoffcrypto.OfficeFile(io.BytesIO(data)).is_encrypted())
+    except Exception:
+        return False
+
+
+# Excel's own built-in key for files saved "read-only recommended". It is fixed and public, so trying it is not guessing a password.
+_EXCEL_DEFAULT_KEY = "VelvetSweatshop"
+
+
+def _decrypt_office(data: bytes, password: str | None) -> bytes:
+    """The opened file, held in memory. The built-in Excel key is tried first; any other password must be given."""
+    unsupported = StatementError("unsupported", "This kind of Excel protection is not supported. Save an unprotected copy.")
+    try:
+        import msoffcrypto
+        from msoffcrypto.exceptions import InvalidKeyError
+    except ImportError:
+        raise unsupported from None
+
+    def attempt(pw: str) -> bytes:
+        office = msoffcrypto.OfficeFile(io.BytesIO(data))
+        office.load_key(password=pw)
+        out = io.BytesIO()
+        office.decrypt(out)
+        return out.getvalue()
+
+    try:
+        return attempt(_EXCEL_DEFAULT_KEY)
+    except InvalidKeyError:
+        pass
+    except MemoryError:
+        raise StatementError("too_complex", "This file needs too much memory to read.") from None
+    except Exception:
+        raise unsupported from None
+    if not password:
+        raise StatementError("password_needed", "This Excel file needs a password.")
+    try:
+        return attempt(password)
+    except InvalidKeyError:
+        raise StatementError("password_wrong", "The password does not open this Excel file.") from None
+    except MemoryError:
+        raise StatementError("too_complex", "This file needs too much memory to read.") from None
+    except Exception:  # an encryption type the library cannot open, or a damaged file
+        raise unsupported from None
 
 
 # ---------- PDF ----------
@@ -466,8 +537,6 @@ def _xlsx(data: bytes) -> Document:
 
 
 def _xls(data: bytes) -> Document:
-    if _OLE_ENCRYPTED in data:
-        raise StatementError("unsupported", "Password-protected Excel files are not supported. Save an unprotected copy.")
     try:
         import xlrd
         # logfile: xlrd prints notes about some valid files; they must never reach our answer

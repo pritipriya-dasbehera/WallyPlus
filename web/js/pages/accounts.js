@@ -61,6 +61,7 @@ function list() {
   const live = state.accounts.filter((a) => !a.archived), old = state.accounts.filter((a) => a.archived);
   const acts = '<div class="ac-acts"><button type="button" class="w-btn primary" data-act="new">' + icon("plus") + "<span>" + esc(t("New account")) + "</span></button>" +
     (live.length >= 2 ? '<button type="button" class="w-btn ghost" data-act="transfer">' + icon("swap") + "<span>" + esc(t("Transfer")) + "</span></button>" : "") +
+    '<a class="w-btn ghost" href="/statements" data-link>' + icon("file") + "<span>" + esc(t("Statements")) + "</span></a>" +
     (live.length >= 2 ? '<button type="button" class="w-btn ghost" data-act="order" aria-pressed="' + ui.order + '">' + esc(ui.order ? t("Done") : t("Reorder")) + "</button>" : "") + "</div>";
   return '<section class="rec-sum ac-sum ac-card" aria-live="polite"><span class="rec-eye">' + esc(t("Total")) + '</span><b class="rec-big amt">' + bdi(bigMoney(A.total() / 100)) + "</b>" +
       '<span class="rec-line">' + esc(tn(live.length, "{n} account", "{n} accounts")) + "</span></section>" + acts +

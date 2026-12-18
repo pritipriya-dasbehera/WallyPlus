@@ -112,6 +112,20 @@ def _demo_friends(db: Session, today: date, account_id, person_id):
     db.add(Settlement(transfer_id=loan.id, transaction_id=taxi.id.hex, friend_id=leo.id, cents=850))
     db.commit()
 
+def _demo_statement(db: Session, today: date, account_id):
+    """One invented statement waiting in the scratch pad. Nothing in it counts until it is added."""
+    from .models.statements import Statement, StatementRow
+    first = today.replace(day=1) - relativedelta(months=1)
+    st = Statement(filename="demo-statement.csv", sha256="demo", kind="csv", size=0, account_id=account_id, parser="generic", parser_version="3", status="review",
+                   period_from=first, period_to=first + relativedelta(days=27), warnings=[], info={"source": "Generic reader", "balance": {"status": "not_checked", "verified": 0, "total": 3, "breaks": [], "rest_ok": False}})
+    db.add(st)
+    for i, (name, raw, amount, direction, cat) in enumerate([("Corner Cafe", "UPI/DR/412345678901/CORNER CAFE/cafe@ybl", "6.50", "out", "Food"), ("Bright Books", "UPI/DR/412345678902/BRIGHT BOOKS/books@ybl", "18.00", "out", ""), ("Acme Payroll", "NEFT-ACME PAYROLL", "900.00", "in", "")]):
+        d = first + relativedelta(days=3 + i * 5)
+        db.add(StatementRow(statement_id=st.id, position=i, raw=raw, raw_name=name, direction=direction, direction_source="columns", file_date=d, file_amount=Decimal(amount),
+                            date=d, name=name, amount=Decimal(amount), type="income" if direction == "in" else "expense", category=cat, account_id=account_id,
+                            import_ref=f"demo{i}", status="new", action="add" if cat else "", filled={"category": "rule"} if cat else {}))
+    db.commit()
+
 def generate_demo():
     db_path = database.DB_PATH
 
@@ -283,5 +297,6 @@ def generate_demo():
         db.commit()
         _demo_details(db, rng, today)
         _demo_friends(db, today, bank.id, A)
+        _demo_statement(db, today, bank.id)
 
     print(f"✅ Demo database created in {db_path.resolve()}.")

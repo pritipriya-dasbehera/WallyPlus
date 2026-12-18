@@ -184,6 +184,17 @@ def encryption_blockers(db: Session | None = None) -> list[str]:
             out.append(f"{loans} repayment{'s' if loans != 1 else ''} or loan{'s' if loans != 1 else ''} with friends would be lost")
         if settled:
             out.append(f"{settled} link{'s' if settled != 1 else ''} between repayments and expenses would be lost")
+        # Statements (2.6): uploads waiting in the scratch pad, the entries they were added as, and saved file passwords
+        from ..models.statements import SavedPassword, Statement, StatementFormat, StatementRef
+        uploads, refs_n, saved, formats = count(Statement), count(StatementRef), count(SavedPassword), count(StatementFormat)
+        if uploads:
+            out.append(f"{uploads} uploaded statement{'s' if uploads != 1 else ''} would be lost")
+        if refs_n:
+            out.append(f"the record of {refs_n} bank row{'s' if refs_n != 1 else ''} already added from statements would be lost")
+        if saved:
+            out.append(f"{saved} saved statement password{'s' if saved != 1 else ''} would be lost")
+        if formats:
+            out.append(f"{formats} remembered statement layout{'s' if formats != 1 else ''} would be lost")
         return out
     finally:
         if own:
@@ -195,7 +206,7 @@ def start(direction: str, person_id: int, person_name: str) -> dict:
     if direction == "on":
         reasons = encryption_blockers()
         if reasons:
-            raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts, friends or entry details (references, attachments, links). Delete them first, or keep encryption off.")
+            raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts, friends, statements or entry details (references, attachments, links). Delete them first, or keep encryption off.")
     check_expired()
     if current() or read_journal():
         raise HTTPException(status_code=409, detail="Wally is already being converted. Try again in a minute.")
@@ -216,7 +227,7 @@ def start(direction: str, person_id: int, person_name: str) -> dict:
         if direction == "on":
             reasons = encryption_blockers()
             if reasons:
-                raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts, friends or entry details (references, attachments, links). Delete them first, or keep encryption off.")
+                raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts, friends, statements or entry details (references, attachments, links). Delete them first, or keep encryption off.")
         _build_next(direction)
     except Exception:
         abort()

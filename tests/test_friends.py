@@ -591,6 +591,7 @@ def test_audit_of_every_use_of_the_transaction_amount():
       web: core.js totals/amt/byCat/byTag/daily/rankAll, budget.js, limit.js, pages/budget.js, pages/review.js, pages/review/pdf.js,
       pages/dashboard/*, pages/recurring.js, cmd.js, pages/transactions/query.js (sorting and the min and max filters)
     PAID (what left an account, and what the app says was paid)
+      api/routers/statements.py (a statement row is what the account paid; the commit stores the own share = row amount less friends' parts)
       api/services/friends.py paid_cents (payee suggestions in api/routers/transactions.py use it)
       web: accounts.js balance, history, moveEffect; friends.js (balances); add.js (the amount field is the amount paid; the duplicate
       check compares it); pages/transactions/list.js and panel.js ("of X paid"); details.js (link search shows what was paid); settings/import.js (CSV paid column);
@@ -600,7 +601,7 @@ def test_audit_of_every_use_of_the_transaction_amount():
     other = ("services/statements/", "services/ai/")
     allowed_api = {"routers/money.py", "routers/transactions.py", "routers/data.py", "routers/recurring_transactions.py", "routers/people.py", "routers/friends.py",
                    "routers/accounts.py", "services/ledger.py", "services/friends.py", "services/engine.py", "services/entries.py", "services/sealed_view.py", "demo.py",
-                   "models/transactions.py", "models/recurring_transactions.py", "models/friends.py", "models/accounts.py", "routers/vault.py", "services/vault.py", "routers/budgets.py"}
+                   "models/transactions.py", "models/recurring_transactions.py", "models/friends.py", "models/accounts.py", "routers/vault.py", "services/vault.py", "routers/budgets.py", "routers/statements.py"}
     found = set()
     for path in (ROOT / "api").rglob("*.py"):
         name = path.relative_to(ROOT / "api").as_posix()

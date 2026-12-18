@@ -82,11 +82,12 @@ def test_zip_that_is_not_a_spreadsheet():
     assert code(reader.read, buf.getvalue()) == "unsupported"
 
 
-def test_encrypted_excel_is_refused_with_a_message():
+def test_encrypted_excel_asks_for_a_password_and_says_plainly_when_it_cannot_open_it():
     data = reader._OLE + "EncryptedPackage".encode("utf-16-le") + b"\x00" * 100
-    with pytest.raises(StatementError) as e:
-        reader.read(data)
-    assert e.value.code == "unsupported" and "Password" in e.value.message
+    assert code(reader.read, data) == "unsupported"   # not a real protected workbook: said plainly, not guessed at
+    with pytest.raises(StatementError) as e:   # a damaged or unsupported protection, with a password given
+        reader.read(data, "invented-password")
+    assert e.value.code == "unsupported" and "not supported" in e.value.message
 
 
 def test_oversized_file():

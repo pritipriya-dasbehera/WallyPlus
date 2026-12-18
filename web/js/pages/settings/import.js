@@ -8,6 +8,8 @@ import { refresh } from "../../shell.js";
 import { group, gi, ico, linkBtn, loadScript, download, paint, segK as seg } from "./common.js";
 import * as A from "../../accounts.js";
 import * as FR from "../../friends.js";
+import * as ST from "../../statements.js";
+import { DEL } from "../../core.js";
 
 const PAPA = "/js/vendors/papaparse.min.js";
 const PAGE = 100;
@@ -54,12 +56,30 @@ export function unmount() { box = null; }
 /* ---------- drawing ---------- */
 function render() {
   let html = "";
-  if (step === "start") html = dropZone();
+  if (step === "start") html = dropZone() + statementsBox();
   else if (step === "map") html = mapping();
   else if (step === "preview") html = previewHtml();
   else if (step === "done") html = done();
   paint(box, html + exportGroup());
   if (step === "preview") renderFoot();
+  savedPasswords();
+}
+
+/* Statements (PDF, XLSX, XLS) are read on the server: a link, and the passwords the user chose to save */
+function statementsBox() {
+  if (!ST.enabled()) return "";
+  return '<section class="w-panel st-imp"><b>' + esc(t("Bank or UPI statements")) + "</b><p>" + esc(t("PDF, XLSX and XLS files, also with a password, are checked in a scratch pad before anything is added.")) +
+    '</p><a class="w-btn ghost" href="/statements" data-link>' + esc(t("Open statements")) + '</a><div id="st-saved"></div></section>';
+}
+async function savedPasswords() {
+  const el = box && box.querySelector("#st-saved");
+  if (!el || !ST.enabled()) return;
+  let r;
+  try { r = await GET("/statements/passwords"); } catch (e) { return; }
+  if (!r.items.length) { el.innerHTML = ""; return; }
+  el.innerHTML = '<div class="w-glh">' + esc(t("Saved passwords")) + '</div><div class="w-list">' + r.items.map((s) => '<div class="w-li"><div><h6>' + esc(s.label) + "</h6><p>" + esc([s.parser_label, s.account, s.last_used_at ? dlab(String(s.last_used_at).slice(0, 10)) : ""].filter(Boolean).join(" · ")) +
+    (s.readable ? "" : " · " + esc(t("Can’t be read with the current key"))) + '</p></div><button type="button" class="w-link" data-pw-del="' + esc(s.id) + '">' + esc(t("Delete")) + "</button></div>").join("") +
+    '</div><button type="button" class="w-link" data-pw-del="all">' + esc(t("Delete all")) + "</button>";
 }
 
 function dropZone() {
@@ -383,6 +403,8 @@ function onChange(ev) {
   if (el.dataset.who !== undefined) { choice[el.dataset.who].who = el.value; return; }
 }
 function onClick(ev) {
+  const pw = ev.target.closest("[data-pw-del]");
+  if (pw) { DEL("/statements/passwords" + (pw.dataset.pwDel === "all" ? "" : "/" + pw.dataset.pwDel)).then(savedPasswords).catch(errorToast); return; }
   const fb = ev.target.closest("#imp-filter [data-v]");
   if (fb) { filter = fb.dataset.v; limit = PAGE; return render(); }
   const b = ev.target.closest("[data-act]");
