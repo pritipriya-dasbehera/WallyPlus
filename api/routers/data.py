@@ -17,6 +17,7 @@ from sqlmodel import Session, select, func
 
 from ..database import get_session
 from ..models.app import AppConfig, PUBLIC_KEYS
+from ..models.accounts import Account
 from ..models.money import ImportRule, ImportRuleCreate
 from ..models.people import Person
 from ..models.transactions import Transaction
@@ -39,6 +40,8 @@ class ImportRow(BaseModel):
     person: str = ""
     paid_by: str = ""
     note: str = ""
+    # An account's name; one that is not known leaves the transaction without an account
+    account: str = ""
 
     @model_validator(mode="after")
     def check_row(self):
@@ -54,6 +57,7 @@ class CommitRow(ImportRow):
     match_id: UUID | None = None
     person_id: int | None = None
     shared: bool = False
+    account_id: str | None = None
 
 class CommitBody(BaseModel):
     rows: list[CommitRow]
@@ -115,6 +119,7 @@ def import_preview(
         raise HTTPException(status_code=400, detail="This file has no rows.")
     refs = import_refs(rows)
     people = {p.name.lower(): p.id for p in db.exec(select(Person)).all()}
+    accounts = {a.name.lower(): a.id for a in db.exec(select(Account)).all()}
     rules = db.exec(select(ImportRule).order_by(ImportRule.position, ImportRule.id)).all()
     known = set(db.exec(select(Transaction.import_ref).where(Transaction.import_ref.in_(refs))).all())
     past = past_choices(db, rows)
@@ -158,7 +163,8 @@ def import_preview(
                         category = last.category
                     if not row.person:
                         person_id, shared = last.person_id, last.person_id is None
-        item.update({"category": category, "person_id": person_id, "shared": shared})
+        wanted = row.account.strip().lower()
+        item.update({"category": category, "person_id": person_id, "shared": shared, "account_id": accounts.get(wanted), "account_unknown": bool(wanted) and wanted not in accounts})
         counts[item["status"]] += 1
         out.append(item)
     return {"rows": out, "counts": counts}
@@ -190,7 +196,7 @@ def import_commit(
             "name": row.name, "category": row.category or "Miscellaneous", "tags": clean_tags(row.tags),
             "amount": row.amount, "type": row.type, "date": row.date, "note": row.note,
             "person_id": None if row.shared else row.person_id, "shares": None,
-            "paid_by": int(row.paid_by) if row.paid_by.isdigit() else None,
+            "paid_by": int(row.paid_by) if row.paid_by.isdigit() else None, "account_id": row.account_id,
         }
         if data["person_id"] is None and not row.shared and len(ids) >= 2 and actor.person_id in ids:
             # Not said in the file and no rule: it was whoever imports it

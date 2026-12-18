@@ -3,3 +3,17 @@ __pycache__
 .DS_Store
 password.txt
 tests/e2e/node_modules
+.tmp/
+
+# Secrets and private files: the repository is public
+.env
+.env.*
+!.env.example
+.mcp.json
+.claude/settings.local.json
+*.pem
+*.key
+/data/
+.agent/
+wally-2x-breaking-changes.md
+**/.claude/settings.local.json

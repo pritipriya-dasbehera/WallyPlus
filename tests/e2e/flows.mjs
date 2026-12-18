@@ -33,7 +33,7 @@ async function open(width, height) {
   for (const [path, file] of [["/", "pages/dashboard.js"], ["/transactions", "pages/transactions.js"], ["/recurring", "pages/recurring.js"], ["/budget", "pages/budget.js"], ["/settings/people", "pages/settings.js"], ["/review", "pages/review.js"]]) {
     await page.goto(BASE + path, { waitUntil: "networkidle" });
     const listed = await page.$$eval('link[rel="modulepreload"]', (ls) => ls.map((l) => new URL(l.href).pathname.slice(4)).sort());
-    const real = [...closure(file), "ui.js", "shell.js", "core.js"].filter((f, i, a) => a.indexOf(f) === i).sort();
+    const real = [...closure(file), "ui.js", "shell.js", "core.js", "accounts.js"].filter((f, i, a) => a.indexOf(f) === i).sort();
     ok(JSON.stringify(listed) === JSON.stringify(real), path + " preloads exactly what it imports " + (JSON.stringify(listed) === JSON.stringify(real) ? "" : JSON.stringify({ listed, real })));
   }
 
@@ -81,6 +81,8 @@ async function open(width, height) {
     await catLink.click();
     await page.waitForURL(/\/transactions\?/);
     ok(page.url().includes("cat=" + encodeURIComponent(name)), "a category on Summary opens Transactions filtered to " + name);
+    // the list is drawn again once the filter is read from the address: wait until every row shown is the category
+    await page.waitForFunction((n) => { const r = [...document.querySelectorAll("#main .w-row .tx-rm p")]; return r.length > 0 && r.every((e) => e.textContent.includes(n)); }, name);
     const cats = await page.locator("#main .w-row .tx-rm p").allTextContents();
     ok(cats.length > 0 && cats.every((c) => c.includes(name)), "every row shown is " + name);
   } else ok(false, "Summary has category links");

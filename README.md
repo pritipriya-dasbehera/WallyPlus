@@ -23,6 +23,7 @@
 - **Transactions**: search every month, filter and sort, a calendar, and bulk changes with Undo.
 - **Recurring**: rent, subscriptions and salaries, added on their day. Price rises stand out.
 - **Budget**: a limit for the month, a category or the year, and what's left of it as you spend, with the bills still to come counted in.
+- **Accounts**: your bank, cash, cards and wallets, each with its balance. Pick the account on an expense or income, and move money between your own accounts as a transfer, which never counts as spending or income. Not available with encryption on.
 - **A household**: each person's own spending, and shared costs split evenly, by income or by hand.
 - **Month in review**: a recap of last month, ready on the 1st.
 - **End-to-end encryption**, on by default with a password: whoever runs the server can't read your data.
@@ -72,6 +73,14 @@ services:
 ```
 
 Then open [http://localhost](http://localhost).
+
+### Time zone
+
+Wally counts its days in the household's time zone, and until you set one that is UTC. A recurring charge is added when the server's day changes, so on a UTC server it appears at 5:30 in India, not at midnight, and "today" and the start of each month follow the same clock. Set it in Settings, Region, Time zone, or give the container a `TZ` variable (for example `-e TZ=Asia/Kolkata`, or `environment: - TZ=Asia/Kolkata` in Compose). Settings wins when both are set.
+
+### Updating
+
+Some updates change the database. Before the first one that adds accounts (2.5.6), Wally copies it to `data/backups/pre-accounts-<date>.db`. If the disk is full while it does that, Wally does not start until there is space. This is on purpose: it never changes your data without a copy it has checked.
 
 ## Video
 

@@ -258,6 +258,7 @@ button.s-title:hover{background:var(--w-fill)}
   .s-sec[data-w="recent"]{order:5}
   .s-sec[data-w="upcoming"]{order:6}
   .s-sec[data-w="people"]{order:7}
+  .s-sec[data-w="accounts"]{order:7}
   .s-sec[data-w="cashflow"]{order:7}
   .s-sec[data-w="kept"]{order:8}
   .s-sec[data-w="year"]{order:9}

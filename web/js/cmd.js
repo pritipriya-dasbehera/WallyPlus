@@ -4,6 +4,7 @@ import { $, t, esc, state, f, dlabW, cat, tile, av, couple, icon, MOD, fold } fr
 import { navigate, setScope, railed, setRail } from "./shell.js";
 import { trapFocus, hideTip, holdPage } from "./ui.js";
 import { shortDesc } from "./sched.js";
+import * as A from "./accounts.js";
 
 const MAX = 12;
 let items = [];
@@ -21,6 +22,7 @@ const PANES = [
 const matches = (hay, words) => { const h = fold(hay); return words.every((w) => h.includes(w)); };
 const glyph = (id) => icon(id);
 const add = (o) => import("./add.js").then((m) => m.openAdd(o));
+const transfer = () => import("./transfer.js").then((m) => m.openTransfer());
 
 /* "12 coffee ana", "4,50 bakery @kim": an amount, a name, and maybe who */
 function quickAdd(q) {
@@ -56,11 +58,13 @@ function build(q) {
     [t("Go to"), t("Transactions"), "list", go("/transactions")],
     [t("Go to"), t("Budget"), "target", go("/budget")],
     [t("Go to"), t("Recurring"), "repeat", go("/recurring")],
+    ...(A.enabled() ? [[t("Go to"), t("Accounts"), "wallet", go("/accounts")]] : []),
     [t("Go to"), t("Month in review"), "cal", go("/review")],
     [t("Go to"), t("Settings"), "settings", go("/settings")],
     [t("Add"), t("New expense"), "plus", () => add()],
     [t("Add"), t("New income"), "income", () => add({ type: "income" })],
     [t("Add"), t("New recurring"), "repeat", () => add({ repeat: true })],
+    ...(A.active().length >= 2 ? [[t("Add"), t("New transfer"), "swap", transfer]] : []),
   ];
   const show = [];
   if (couple()) {

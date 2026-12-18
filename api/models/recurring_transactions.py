@@ -29,6 +29,8 @@ class RecurringTransactionBase(SQLModel):
     # Bills that vary, like electricity, are saved with their average and shown as "about"
     about: bool = Field(default=False)
     note: str = Field(default="")
+    # Each charge it makes goes to this account (None: no account)
+    account_id: str | None = Field(default=None)
 
     @model_validator(mode='after')
     def check_model(self):
@@ -78,6 +80,7 @@ class RecurringTransactionUpdate(SQLModel):
     paid_by: int | None = None
     about: bool | None = None
     note: str | None = None
+    account_id: str | None = None
     # "later": from the next charge on (ends this rule, starts a new one).
     # "all": also rewrites the transactions it already made.
     applyTo: Literal["later", "future", "all"] = Field(default="later")
@@ -102,6 +105,7 @@ class RecurringTransactionPublic(SQLModel):
     paid_by: int | None
     about: bool
     note: str
+    account_id: str | None
     paused: bool
     last_run: date | None
     anchor_day: int | None

@@ -1,12 +1,14 @@
 /* The frame around every page: sidebar, phone tab bar, the person switch, routing and keys. */
 import { $, t, esc, state, av, pname, icon, couple, savePrefs, emit, POST, MOD } from "./core.js";
 import { hideTip, dialogOpen } from "./ui.js";
+import * as A from "./accounts.js";
 
 const PAGES = {
   dashboard: () => import("./pages/dashboard.js"),
   transactions: () => import("./pages/transactions.js"),
   recurring: () => import("./pages/recurring.js"),
   budget: () => import("./pages/budget.js"),
+  accounts: () => import("./pages/accounts.js"),
   settings: () => import("./pages/settings.js"),
   review: () => import("./pages/review.js"),
 };
@@ -18,6 +20,9 @@ const NAV = [
   ["recurring", "/recurring", "repeat", () => t("Recurring")],
 ];
 const SETTINGS = ["settings", "/settings", "settings", () => t("Settings")];
+/* Accounts have a link in the sidebar and in the person menu, not a fifth tab: the phone's tab bar stays at four.
+   An encrypted household keeps no accounts, so it has no link and no page */
+const ACCOUNTS = ["accounts", "/accounts", "wallet", () => t("Accounts")];
 
 let page = null;       // the page module on screen
 let pageName = "";
@@ -64,6 +69,8 @@ export async function show(first) {
   const r = route();
   const token = ++pageToken;
   hideTip();
+  // Without accounts (encrypted), the address of their page opens Summary
+  if (r.name === "accounts" && !A.enabled()) { history.replaceState(null, "", "/"); return show(first); }
   const mod = await PAGES[r.name]();
   if (token !== pageToken) return;
   if (page && page.unmount) page.unmount();
@@ -85,7 +92,7 @@ export async function show(first) {
   const overlay = dialogOpen() || !$("add-modal").hidden || !$("cmd").hidden;
   if (!same) { window.scrollTo(0, 0); if (!overlay) main.focus({ preventScroll: true }); }
 }
-function navLabel(name) { const n = NAV.concat([SETTINGS]).find((x) => x[0] === name); return n ? n[3]() : name === "review" ? t("Month in review") : ""; }
+function navLabel(name) { const n = NAV.concat([ACCOUNTS, SETTINGS]).find((x) => x[0] === name); return n ? n[3]() : name === "review" ? t("Month in review") : ""; }
 /* Something changed (a save, an undo, the person switch): every visible figure is worked out again */
 export function refresh(reason) {
   if (page && page.update) page.update(reason || {});
@@ -111,7 +118,7 @@ export function setScope(sc) {
   try { localStorage.setItem("wally.scope", sc); } catch (e) { /* fine */ }
   closeMenus();
   refresh({ scope: true });
-  document.querySelectorAll(".w-pswitch").forEach((w) => { w.outerHTML = scopeSwitch({ household: w.hasAttribute("data-household") }); });
+  document.querySelectorAll(".w-pswitch").forEach((w) => { w.outerHTML = scopeSwitch({ household: w.hasAttribute("data-household"), note: w.dataset.household }); });
   if (from >= 0) {
     const back = () => { const b = document.querySelectorAll(".w-pswitch")[from]; if (b && !b.contains(document.activeElement)) b.querySelector(".w-pswitch-b").focus(); };
     back(); requestAnimationFrame(back);
@@ -119,12 +126,12 @@ export function setScope(sc) {
 }
 /* household: a page whose figures are the whole household's (Budget). Everyone is ticked and the people are
    there but disabled, with a line that says why; picking Everyone there changes nothing on the other pages */
-function scopeButtons(household) {
+function scopeButtons(household, note) {
   const all = '<button type="button" role="menuitemradio"' + (household ? "" : ' data-scope="all"') + ' aria-checked="' + (household || state.scope === "all") + '">' + av("all") + "<span>" + t("Everyone") + "</span><span>" + state.people.length + "</span></button>";
   return all + state.people.map((p) => {
     const k = String(p.id);
     return '<button type="button" role="menuitemradio"' + (household ? ' aria-checked="false" disabled' : ' data-scope="' + k + '" aria-checked="' + (state.scope === k) + '"') + ">" + av(k) + "<span>" + esc(p.name) + "</span><span>" + (k === state.me ? t("You") : "") + "</span></button>";
-  }).join("") + (household ? '<p class="w-menunote" role="note">' + t("Budget is for the whole household.") + "</p>" : "");
+  }).join("") + (household ? '<p class="w-menunote" role="note">' + esc(note || t("Budget is for the whole household.")) + "</p>" : "");
 }
 const navLink = ([name, href, ic, label]) =>
   // Month in review opens from Summary, so Summary stays lit under it
@@ -156,7 +163,7 @@ export function renderSide() {
   side.innerHTML =
     '<div class="w-sidehead"><a class="w-brand" href="/" data-link><span class="w-mark"></span><span class="w-brand-t">Wally</span></a>' +
     '<button type="button" class="w-sidetog" data-side-toggle data-hint-always aria-controls="side" aria-expanded="' + !railed() + '" aria-label="' + label + '" data-hint="' + label + '">' + icon("sidebar") + "</button></div>" +
-    '<nav class="w-nav" aria-label="' + esc(t("Pages")) + '">' + NAV.map(navLink).join("") + "</nav>" +
+    '<nav class="w-nav" aria-label="' + esc(t("Pages")) + '">' + NAV.concat(A.enabled() ? [ACCOUNTS] : []).map(navLink).join("") + "</nav>" +
     '<div class="w-sidefoot"><nav class="w-nav">' + navLink(SETTINGS) + "</nav>" + themeButton() +
     (meb ? '<div class="w-me">' + meb + "</div>" : "") + "</div>";
 }
@@ -238,9 +245,10 @@ export function scopeChips() {
 /* The person menu at the top right of a page: whose money is shown ("Everyone ▾"). On a phone,
    where the sidebar is gone, it also holds Switch person or Sign out. */
 export function scopeSwitch(opts) {
-  const household = !!(opts && opts.household);
-  // On a phone the sidebar is gone: Settings lives here, as in iOS apps, with Switch person or Sign out
-  const settings = '<a href="/settings" data-link role="menuitem" class="w-ponly">' + icon("settings") + "<span>" + t("Settings") + "</span></a>";
+  const household = !!(opts && opts.household), note = opts && opts.note;
+  // On a phone the sidebar is gone: Accounts and Settings live here, as in iOS apps, with Switch person or Sign out
+  const settings = (A.enabled() ? '<a href="/accounts" data-link role="menuitem" class="w-ponly">' + icon("wallet") + "<span>" + t("Accounts") + "</span></a>" : "") +
+    '<a href="/settings" data-link role="menuitem" class="w-ponly">' + icon("settings") + "<span>" + t("Settings") + "</span></a>";
   const acts = meActions(), phoneActs = '<div class="w-menusep w-ponly" role="separator"></div>' + themeSwitch() + settings + (acts ? acts.replace(/role="menuitem"/g, 'role="menuitem" class="w-ponly"') : "");
   if (!couple()) {
     // Alone: nothing to switch, but phones still need Settings (and a way to sign out)
@@ -250,8 +258,8 @@ export function scopeSwitch(opts) {
       av(me) + icon("down") + '</button><div class="w-menu w-pswitch-m" role="menu" hidden>' + themeSwitch() + settings + (acts || "") + "</div></div>";
   }
   const sc = household ? "all" : state.scope, who = sc === "all" ? t("Everyone") : pname(sc);
-  return '<div class="w-pswitch"' + (household ? " data-household" : "") + '><button type="button" class="w-pswitch-b" data-menu="scope" aria-haspopup="menu" aria-expanded="false" aria-label="' + esc(t("Showing") + ": " + who) + '">' +
-    av(sc) + '<span class="w-pswho">' + esc(who) + "</span>" + icon("down") + '</button><div class="w-menu w-pswitch-m" role="menu" aria-label="' + esc(t("Show money for")) + '" hidden>' + scopeButtons(household) + phoneActs + "</div></div>";
+  return '<div class="w-pswitch"' + (household ? " data-household" + (note ? '="' + esc(note) + '"' : "") : "") + '><button type="button" class="w-pswitch-b" data-menu="scope" aria-haspopup="menu" aria-expanded="false" aria-label="' + esc(t("Showing") + ": " + who) + '">' +
+    av(sc) + '<span class="w-pswho">' + esc(who) + "</span>" + icon("down") + '</button><div class="w-menu w-pswitch-m" role="menu" aria-label="' + esc(t("Show money for")) + '" hidden>' + scopeButtons(household, note) + phoneActs + "</div></div>";
 }
 /* The page's own actions: the person menu, then Add (phones add from the tab bar). opts.household: see scopeButtons */
 export function headActions(extra, opts) {

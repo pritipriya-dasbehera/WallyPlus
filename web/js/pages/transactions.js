@@ -10,7 +10,8 @@ import { dayMap, schedMap, monthGrid, gridHover, noSpendText } from "../calendar
 import { S, RANGES, parseQ, txRange, txFiltered, scopeLabel, fromQuery, toQuery, clearHay, lastDay, firstDay, filtering, recent, addRecent, clearRecent, bySize } from "./transactions/query.js";
 import { TxList, buildItems } from "./transactions/list.js";
 import { txPanel, dayPanel } from "./transactions/panel.js";
-import { deleteTx, bulkDelete, bulkCategory, bulkPerson, exportCsv } from "./transactions/actions.js";
+import { deleteTx, bulkDelete, bulkCategory, bulkPerson, bulkAccount, exportCsv } from "./transactions/actions.js";
+import * as A from "../accounts.js";
 import { openRangeSheet, openFilter, closeFilter, filterCount } from "./transactions/sheets.js";
 
 let root = null;
@@ -309,6 +310,8 @@ function renderBulk(shown) {
     '<span class="tx-bkn" role="status">' + esc(tn(n, "{n} selected", "{n} selected")) + (n ? " · " + f(Math.abs(tot)) : "") + '</span><span class="tx-grow"></span>' +
     '<select class="w-mini" id="bk-cat" aria-label="' + esc(t("Change category")) + '"' + dis + '><option value="">' + esc(t("Category…")) + "</option>" + cats.map((c) => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("") + "</select>" +
     (couple() ? '<select class="w-mini" id="bk-who" aria-label="' + esc(t("Change who")) + '"' + dis + '><option value="">' + esc(t("Who…")) + "</option>" + state.people.map((p) => '<option value="' + p.id + '">' + esc(p.name) + "</option>").join("") + '<option value="shared">' + esc(t("Shared evenly")) + "</option></select>" : "") +
+    (A.any() ? '<select class="w-mini" id="bk-acct" aria-label="' + esc(t("Change account")) + '"' + dis + '><option value="">' + esc(t("Account…")) + '</option><option value="none">' + esc(t("No account")) + "</option>" +
+      A.active().map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") + "</select>" : "") +
     '<button type="button" class="w-btn ghost" id="bk-exp"' + dis + ">" + icon("download") + esc(t("Export")) + '</button><button type="button" class="w-btn ghost danger" id="bk-del"' + dis + ">" + icon("trash") + esc(t("Delete")) + "</button>";
 }
 
@@ -402,7 +405,7 @@ function move(dir) {
 function edit(x) { if (x) openAdd({ tx: x }); }
 function duplicate(x) {
   if (!x) return;
-  openAdd({ date: TODAY, name: x.n, amount: x.a, category: x.c, person: x.p, type: x.type, tags: x.tags.slice(), note: x.note, shares: x.shc, by: x.by, duplicateOf: x.id });
+  openAdd({ date: TODAY, name: x.n, amount: x.a, category: x.c, person: x.p, account: x.acct || "", type: x.type, tags: x.tags.slice(), note: x.note, shares: x.shc, by: x.by, duplicateOf: x.id });
 }
 function remove(x) {
   if (!x) return;
@@ -428,7 +431,7 @@ function onClick(ev) {
       case "qx": setQ(""); render(); $("tx-q").focus(); return;
       case "cancel": setQ(""); $("tx-q").blur(); return render();
       case "rclear": clearRecent(); searchState(); $("tx-q").focus(); return;
-      case "clear": setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.day = null; setWho(null); return render();
+      case "clear": setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.acct = null; S.day = null; setWho(null); return render();
       case "dayx": S.day = null; return render();
       case "add": return openAdd();
       case "close": return closePanel();
@@ -461,7 +464,7 @@ function onClick(ev) {
   const sib = tgt.closest("[data-sib]");
   if (sib) {
     const y = state.tx.find((z) => z.id === sib.dataset.sib);
-    if (y && !cur.list.some((z) => z.id === y.id)) { S.mode = "month"; S.ym = ym(y.d); S.day = null; S.searchAll = false; setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.sel = y.id; render(); }
+    if (y && !cur.list.some((z) => z.id === y.id)) { S.mode = "month"; S.ym = ym(y.d); S.day = null; S.searchAll = false; setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.acct = null; S.sel = y.id; render(); }
     if (y) select(y.id, { open: S.open });
     return;
   }
@@ -500,6 +503,7 @@ function onChange(ev) {
   const tgt = ev.target;
   if (tgt.id === "bk-cat" && tgt.value) return bulkCategory(cur.list.filter((x) => S.picked.has(x.id)), tgt.value);
   if (tgt.id === "bk-who" && tgt.value) return bulkPerson(cur.list.filter((x) => S.picked.has(x.id)), tgt.value);
+  if (tgt.id === "bk-acct" && tgt.value) return bulkAccount(cur.list.filter((x) => S.picked.has(x.id)), tgt.value === "none" ? null : tgt.value);
 }
 let searchFrame = 0;
 function onSearch(ev) {

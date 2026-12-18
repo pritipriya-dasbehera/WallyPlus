@@ -12,6 +12,7 @@ import { occurrences, ruleAmt, isIncome, ruleHist, nextOf } from "../../sched.js
 import { view, prevOf } from "./range.js";
 import { largestOverrun } from "../../budget.js";
 import { cashflow, cashflowTitle, drawCashflow } from "./cashflow.js";
+import * as A from "../../accounts.js";
 import { heroMonthly, heroCats, monthsOf, monLabel, paceData, paceLabel, eDayItems, eByCat, BY_CAT, BY_TAG, anyTags } from "./hero.js";
 
 const $ = (id) => document.getElementById(id);
@@ -75,6 +76,7 @@ export function summaryHtml() {
       '<div class="s-recapw" id="s-recapw"></div>' +
       sec("notice", t("Worth noticing")) +
       sec("people", t("The household"), '<span class="s-note" id="s-peoplenote"></span>') +
+      sec("accounts", t("Accounts"), seeAll("/accounts")) +
       sec("cashflow", t("Cashflow"), expand("cashflow-big")) +
       sec("kept", t("Kept each month"), '<span class="s-shr"><span class="s-note" id="s-avg"></span>' + expand("kept-big") + "</span>") +
       sec("year", t("Kept this year"), expand("year-big")) +
@@ -91,6 +93,7 @@ export function renderSummary(r) {
   renderNotice(r);
   renderCashflow(r);
   renderPeople(r);
+  renderAccounts();
   renderKept(r);
   renderYear(r);
 }
@@ -371,6 +374,14 @@ function renderCashflow(r) {
 }
 
 /* ---------- The household: what each person spent, their own plus their share of shared costs ---------- */
+/* What each account in use holds today, when there are any. Each opens its history. */
+function renderAccounts() {
+  const list = A.active();
+  show("accounts", list.length > 0);
+  if (!list.length) return;
+  $("s-accounts").innerHTML = list.map((a) => '<a class="s-row s-acct" href="/accounts/' + esc(a.id) + '" data-link><span class="w-ico">' + icon(A.kindIcon(a.kind)) + '</span><span class="s-nm"><span>' + esc(a.name) + "</span><small>" +
+    esc(A.kindLabel(a.kind) + (a.last4 ? " ····" + a.last4 : "")) + '</small></span><span class="s-am amt' + (A.balance(a) < 0 ? " neg" : "") + '">' + esc(f(A.balance(a) / 100)) + "</span></a>").join("");
+}
 function renderPeople(r) {
   show("people", couple());
   if (!couple()) return;

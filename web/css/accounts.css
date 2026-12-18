@@ -1,0 +1,28 @@
+/* Accounts: the list, one account's history, and the person menu's note. Built on the Recurring page's summary and rows. */
+.ac-page{display:grid;gap:16px;margin-top:8px;max-width:760px}
+.ac-back{display:inline-flex;align-items:center;gap:4px;margin-bottom:4px;font-size:var(--fs-sub)}
+.ac-back svg.i{width:16px;height:16px}
+.ac-card{padding:4px 0}
+@media (min-width:768px){.ac-card{background:var(--w-panel);border-radius:var(--r-card);padding:20px 22px;box-shadow:0 1px 2px rgba(20,22,27,.04)}}
+.ac-sum .rec-line{font-size:var(--fs-foot);color:var(--w-ink2)}
+.ac-acts{display:flex;flex-wrap:wrap;gap:8px}
+.ac-acts .w-btn{display:inline-flex;align-items:center;gap:6px}
+.ac-acts svg.i{width:16px;height:16px}
+.ac-list,.ac-hist,.ac-old{padding:6px 16px}
+.ac-row,.ac-ent{width:100%;text-align:start;color:inherit;text-decoration:none;background:none;border:0;font:inherit;cursor:pointer;grid-template-columns:40px minmax(0,1fr) auto;gap:14px;min-height:58px}
+.ac-row h6,.ac-ent h6{font-size:16px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac-row p,.ac-ent p{font-size:var(--fs-foot);color:var(--w-ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.ac-row .w-amt,.ac-ent .w-amt{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ac-ent .w-amt.pos{color:var(--w-good)}
+.ac-ico{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--w-panel2);color:var(--w-ink2)}
+.ac-ico svg.i{width:18px;height:18px}
+.ac-moving{grid-template-columns:40px minmax(0,1fr) auto auto}
+.ac-mv{display:flex;gap:2px}
+.ac-old summary{cursor:pointer;padding:10px 0;font-size:var(--fs-sub);color:var(--w-ink2)}
+.ac-hist .w-dayh{position:static;padding-inline:0;background:transparent}
+.ac-known{display:flex;justify-content:space-between;gap:12px;padding:12px 0;margin-top:6px;border-top:1px dashed var(--w-line2);font-size:var(--fs-foot);color:var(--w-ink2)}
+.ac-known b{font-weight:500;font-variant-numeric:tabular-nums;color:var(--w-ink)}
+.ac-more{display:block;margin:10px auto 4px}
+.s-acct .s-am.neg{color:var(--w-bad)}
+.s-acct{text-decoration:none}
+.w-gr[hidden]{display:none}

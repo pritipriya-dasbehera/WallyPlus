@@ -113,7 +113,7 @@ try {
     for (const gid of g.keys()) g.set(gid, rows.filter((r) => r.group === gid).map((r) => r.id).sort()[0]);
     rows.forEach((r) => { r.group = r.group ? "g:" + g.get(r.group) : null; });
     rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    const rules = st.rules.map((r) => ({ ...r, id: name(side, r.id), amount: Math.round(Number(r.amount) * 100), created_date: undefined })).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const rules = st.rules.map((r) => ({ ...r, id: name(side, r.id), amount: Math.round(Number(r.amount) * 100), created_date: undefined, account_id: r.account_id === null ? undefined : r.account_id })).sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const irules = st.irules.map((r) => ({ match: r.match, category: r.category, person_id: r.person_id, set_person: r.set_person, uses: r.uses, learned: r.learned, position: r.position }));
     const icons = Object.fromEntries(Object.entries(st.icons).sort());
     // A limit's id is random on each side; everything else about it must match
@@ -127,6 +127,8 @@ try {
       if (k === "created_date" || k === "created_at") return undefined;
       if (k === "id" && this && Object.prototype.hasOwnProperty.call(this, "since")) return undefined;   // a limit's random id
       if ((k === "id" || k === "recurringID" || k === "match_id") && typeof v === "string" && v.length >= 32) return name(side, v);
+      if (k === "account_unknown" && v === false) return undefined;
+      if (k === "account_id" && v === null) return undefined;   // an encrypted household keeps no accounts: none is the only answer there
       if (k === "group_id" && v) return "group";
       if (k === "amount" && (typeof v === "string" || typeof v === "number")) return Math.round(Number(v) * 100);
       if (k === "rule_id") return v === null ? null : "rule";

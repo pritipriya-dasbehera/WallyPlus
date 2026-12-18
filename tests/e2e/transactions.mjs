@@ -403,9 +403,9 @@ async function demo() {
   await go(p, "/transactions?q=e2e");
   const csv = await download(p, () => more(p, "export"));
   const lines = csv.text.replace(/^﻿/, "").trim().split(/\r?\n/);
-  ok(lines[0] === "date,name,category,amount,type,tags,person,paid_by,shares,note", "CSV header", lines[0]);
+  ok(lines[0] === "date,name,category,amount,type,tags,person,paid_by,shares,note,account", "CSV header", lines[0]);
   ok(lines.length - 1 === (await countN(p)), "one line per transaction shown", [lines.length - 1, await countN(p)]);
-  ok(lines.some((l) => l === TODAY + ",E2E Bank,Food,9.99,expense,#e2e,Ana,,,From the bank"), "a row as written", lines);
+  ok(lines.some((l) => l === TODAY + ",E2E Bank,Food,9.99,expense,#e2e,Ana,,,From the bank,"), "a row as written", lines);
   ok(/^wally-transactions-\d{4}-\d\d-\d\d\.csv$/.test(csv.name), "file name", csv.name);
   await go(p, "/transactions?q=" + encodeURIComponent("@shared") + "&mode=month");
   const csv2 = await download(p, () => more(p, "export"));

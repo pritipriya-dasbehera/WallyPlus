@@ -32,6 +32,7 @@ PAUSE_SECONDS = int(os.getenv("WALLY_PAUSE_SECONDS", "120"))
 # Copied to the new file either way: who is here, how they sign in, the household's settings
 KEEP = ["person", "sessiontoken", "appconfig", "currency"]
 # The household's data in the clear
+# (account and transfer are not here: encryption is refused while they hold anything, see encryption_blockers)
 PLAIN = ["transaction", "recurringtransaction", "category", "categorycolor", "categoryicon", "tag", "tagicon", "importrule", "budget"]
 VAULT_CONFIG = ("VAULT_ID", "VAULT_SEQ", "VAULT_FLOOR")
 
@@ -125,8 +126,41 @@ def paused_detail() -> dict | None:
         return None
     return {"by": c["by_name"], "direction": c["direction"]}
 
+# ---------- what encryption can't carry yet ----------
+def encryption_blockers(db: Session | None = None) -> list[str]:
+    """Why encryption can't be turned on now, in plain words. Turning it on copies only the tables it knows
+    and then deletes the old file, so anything kept elsewhere would be destroyed: any row in a newer table,
+    and any newer column in use, is listed here. Each stage that adds data adds its reasons."""
+    from sqlalchemy import func
+    from ..models.accounts import Account, Transfer
+    from ..models.recurring_transactions import RecurringTransaction
+    from ..models.transactions import Transaction
+    own = db is None
+    db = db or Session(database.engine)
+    try:
+        def count(model, *where):
+            return db.exec(select(func.count()).select_from(model).where(*where)).one()
+        out = []
+        accounts, transfers = count(Account), count(Transfer)
+        tagged, ruled = count(Transaction, Transaction.account_id.is_not(None)), count(RecurringTransaction, RecurringTransaction.account_id.is_not(None))
+        if accounts:
+            out.append(f"{accounts} account{'s' if accounts != 1 else ''} would be lost")
+        if transfers:
+            out.append(f"{transfers} transfer{'s' if transfers != 1 else ''} between accounts would be lost")
+        if tagged or ruled:
+            out.append("the account chosen for your transactions and recurring bills would be lost")
+        return out
+    finally:
+        if own:
+            db.close()
+
 # ---------- 1 and 2: pause and build ----------
 def start(direction: str, person_id: int, person_name: str) -> dict:
+    # First, before anything is paused or written: nothing changes when it is refused
+    if direction == "on":
+        reasons = encryption_blockers()
+        if reasons:
+            raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts. Delete your accounts and transfers first, or keep encryption off.")
     check_expired()
     if current() or read_journal():
         raise HTTPException(status_code=409, detail="Wally is already being converted. Try again in a minute.")
@@ -143,6 +177,11 @@ def start(direction: str, person_id: int, person_name: str) -> dict:
     try:
         # Changes already on their way when the pause began land before anything is copied
         _drain()
+        # Asked again now the pause holds: an account made while this began would be lost with the old file
+        if direction == "on":
+            reasons = encryption_blockers()
+            if reasons:
+                raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts. Delete your accounts and transfers first, or keep encryption off.")
         _build_next(direction)
     except Exception:
         abort()

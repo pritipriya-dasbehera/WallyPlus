@@ -82,8 +82,9 @@ export function catBox() {
     '<input id="add-cat" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="add-catlist" aria-expanded="false" aria-labelledby="lbl-cat" enterkeyhint="done">' + icon("down", "w-catchev") +
     '<div class="w-sugg w-catlist" id="add-catlist" hidden role="listbox" aria-labelledby="lbl-cat"></div></div>';
 }
-export function typeSeg() {
-  return '<div class="w-seg" role="group" aria-label="' + esc(t("Type")) + '" id="add-type"><button type="button" data-at="expense" aria-pressed="true">' + t("Expense") + '</button><button type="button" data-at="income" aria-pressed="false">' + t("Income") + "</button></div>";
+export function typeSeg(transfer) {
+  return '<div class="w-seg" role="group" aria-label="' + esc(t("Type")) + '" id="add-type"><button type="button" data-at="expense" aria-pressed="true">' + t("Expense") + '</button><button type="button" data-at="income" aria-pressed="false">' + t("Income") + "</button>" +
+    (transfer ? '<button type="button" data-at="transfer" aria-pressed="false">' + t("Transfer") + "</button>" : "") + "</div>";
 }
 
 /* Keypad: what a key does to the amount typed so far */

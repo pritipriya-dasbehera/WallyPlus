@@ -3,6 +3,7 @@
 import { state, t, tn, esc, f, GET, PUT, POST, DEL, toApi, upsertTx, removeTx, reloadLedger, pname, person, TODAY, icon } from "../../core.js";
 import { toast, errorToast, confirmDialog } from "../../ui.js";
 import { refresh } from "../../shell.js";
+import * as A from "../../accounts.js";
 
 /* Run async jobs a few at a time */
 async function pool(items, size, fn) {
@@ -112,6 +113,26 @@ export async function bulkPerson(list, key) {
   } catch (e) { errorToast(e); }
 }
 
+/* Put the transactions picked in one account, or in none (null). Undo puts each back where it was. */
+export async function bulkAccount(list, id) {
+  list = list.filter((x) => !x.pending);  // waiting to send: changed from the add sheet
+  const change = list.filter((x) => (x.acct || null) !== id);
+  if (!change.length) { toast(t("Nothing to change")); return; }
+  const before = new Map();
+  change.forEach((x) => { const k = x.acct || ""; before.set(k, (before.get(k) || []).concat(x.id)); });
+  try {
+    await POST("/transactions/bulk", { ids: change.map((x) => x.id), action: "update", account_id: id, set_account: true });
+    await reloadLedger();
+    refresh({ bulk: true });
+    const where = id ? A.name(id) : t("No account");
+    toast(tn(change.length, "Moved {n} to {account}", "Moved {n} to {account}", { account: where }), async () => {
+      await pool([...before.entries()], 4, ([k, ids]) => POST("/transactions/bulk", { ids, action: "update", account_id: k || null, set_account: true }));
+      await reloadLedger();
+      refresh({ bulk: true });
+    });
+  } catch (e) { errorToast(e); }
+}
+
 /* ---------- CSV ---------- */
 const COLUMNS = ["date", "name", "category", "amount", "type", "tags", "person", "paid_by", "shares", "note"];
 function cell(v) {
@@ -120,13 +141,15 @@ function cell(v) {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 export function csvOf(list) {
-  const lines = [COLUMNS.join(",")];
+  // An account column, with the account's name, when accounts are kept
+  const withAccount = A.enabled(), columns = withAccount ? COLUMNS.concat("account") : COLUMNS;
+  const lines = [columns.join(",")];
   for (const x of list) {
     const shares = x.shc ? Object.entries(x.shc).map(([k, c]) => pname(k) + " " + (c / 100).toFixed(2)).join("; ") : "";
     lines.push([
       x.d, x.n, x.c, x.a.toFixed(2), x.type, x.tags.join(" "), x.p === null ? "Shared" : pname(x.p),
       x.p === null && x.by !== null && person(x.by) ? pname(x.by) : "", shares, x.note,
-    ].map(cell).join(","));
+    ].concat(withAccount ? [x.acct && A.account(x.acct) ? A.name(x.acct) : ""] : []).map(cell).join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }

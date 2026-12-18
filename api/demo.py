@@ -8,7 +8,7 @@ import calendar
 from datetime import date, timedelta
 from decimal import Decimal
 from dateutil.relativedelta import relativedelta
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from . import database
 from .models.app import AppConfig
@@ -17,6 +17,8 @@ from .models.transactions import Transaction
 from .models.recurring_transactions import RecurringTransaction
 from .models.money import ImportRule
 from .models.budget import Budget
+from .models.accounts import Account, Transfer
+from .models.transactions import Transaction as Tx
 from .models.tags import Tag
 from .services.engine import run_all
 from .services.ledger import resolve_owner
@@ -163,6 +165,36 @@ def generate_demo():
         for category, period, amount in [("", "month", "2700"), ("Groceries", "month", "600"), ("Utilities", "month", "200"), ("Shopping", "month", "120"),
                                          ("Food", "month", "120"), ("Entertainment", "month", "60"), ("Travel", "year", "1600")]:
             db.add(Budget(category=category, period=period, amount=Decimal(amount), since=since))
+        db.commit()
+
+        # Accounts: balances known from the start of the month six months ago. Entries from then on are
+        # spread over them, the older ones have none (they cannot change a balance anyway)
+        since_day = today.replace(day=1) - relativedelta(months=6)
+        bank = Account(name="Santander", kind="bank", last4="4821", balance=Decimal("3250.00"), balance_date=since_day, position=0)
+        cash = Account(name="Cash", kind="cash", balance=Decimal("140.00"), balance_date=since_day, position=1)
+        card = Account(name="Visa", kind="card", last4="7305", balance=Decimal("-180.00"), balance_date=since_day, position=2)
+        savings = Account(name="Savings", kind="bank", balance=Decimal("8400.00"), balance_date=since_day, position=3)
+        db.add_all([bank, cash, card, savings])
+        db.commit()
+        for row in db.exec(select(Tx).where(Tx.date >= since_day)).all():
+            if row.type == "income" or row.recurringID:
+                row.account_id = bank.id
+            elif row.category in ("Groceries", "Food") and row.amount < 20:
+                row.account_id = cash.id
+            else:
+                row.account_id = rng.choice([card.id, card.id, bank.id])
+            db.add(row)
+        for rule_row in db.exec(select(RecurringTransaction)).all():
+            rule_row.account_id = bank.id
+            db.add(rule_row)
+        # A cash withdrawal, a monthly saving and the card paid off: moves between accounts, never spending or income
+        month = since_day
+        while month <= today:
+            for day_of, amount, source, target, note in [(3, 150, bank, cash, "Cash withdrawal"), (4, 250, bank, savings, "Monthly saving"), (28, 420, bank, card, "Card payment")]:
+                on = on_day(month.year, month.month, day_of)
+                if on > since_day and on <= today:
+                    db.add(Transfer(date=on, amount=Decimal(amount), from_account=source.id, to_account=target.id, note=note))
+            month = (month + relativedelta(months=1)).replace(day=1)
         db.commit()
 
     print(f"✅ Demo database created in {db_path.resolve()}.")

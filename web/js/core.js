@@ -264,6 +264,8 @@ export const state = {
   tagIcons: {},          // {tag without #: icon id} for the tags whose icon someone picked
   tags: [],
   irules: [],
+  accounts: [],          // [{id, name, kind, last4, balance, balance_date, archived, position}], archived ones too (js/accounts.js)
+  transfers: [],         // money moved between accounts, newest first
   prefs: {},
   scope: "all",          // "all" or a person key
 };
@@ -296,10 +298,10 @@ export function av(key, cls) {
 }
 export function couple() { return state.people.length >= 2; }
 
-/* A row of /ledger: [id, date, name, category, cents, type, created, person_id, created_by, shares, paid_by, tags, recurring_id, note, group_id, import_ref, source] */
+/* A row of /ledger: [id, date, name, category, cents, type, created, person_id, created_by, shares, paid_by, tags, recurring_id, note, group_id, import_ref, source, account_id] */
 function uuid(hex) { return hex.length === 32 ? hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20) : hex; }
 export function fromRow(r) {
-  return fromLedger({ i: uuid(r[0]), d: r[1], n: r[2], c: r[3], a: r[4], t: r[5], ca: r[6], p: r[7], cb: r[8], s: r[9], b: r[10], g: r[11], r: r[12], o: r[13], gr: r[14], im: r[15], src: r[16] });
+  return fromLedger({ i: uuid(r[0]), d: r[1], n: r[2], c: r[3], a: r[4], t: r[5], ca: r[6], p: r[7], cb: r[8], s: r[9], b: r[10], g: r[11], r: r[12], o: r[13], gr: r[14], im: r[15], src: r[16], ai: r[17] });
 }
 /* A transaction from the ledger or from the API, in the shape every page uses */
 export function fromLedger(r) {
@@ -308,21 +310,21 @@ export function fromLedger(r) {
   return {
     id: r.i, d: r.d, n: r.n || "", c: r.c, a: r.a / 100, ac: r.a, type: r.t === "i" ? "income" : "expense",
     p: personKey(r.p), sh, shc, by: personKey(r.b), tags: (r.g || []).map((g) => "#" + g),
-    rec: !!r.r, rid: r.r || "", note: r.o || "", cb: personKey(r.cb), gr: r.gr || null, im: !!r.im, ir: typeof r.im === "string" ? r.im : null, src: r.src || null, ca: r.ca || "",
+    rec: !!r.r, rid: r.r || "", note: r.o || "", cb: personKey(r.cb), gr: r.gr || null, im: !!r.im, ir: typeof r.im === "string" ? r.im : null, src: r.src || null, ca: r.ca || "", acct: r.ai || null,
   };
 }
 export function fromApi(x) {
   return fromLedger({
     i: x.id, d: x.date, n: x.name, c: x.category, a: toCents(Number(x.amount)), t: x.type === "income" ? "i" : "e",
     p: x.person_id, s: x.shares, b: x.paid_by, g: x.tags, r: x.recurringID, o: x.note, cb: x.created_by, gr: x.group_id,
-    im: x.import_ref || 0, src: x.source, ca: x.created_date,
+    im: x.import_ref || 0, src: x.source, ca: x.created_date, ai: x.account_id,
   });
 }
 /* Back to the API's shape, for saving */
 export function toApi(t) {
   return {
     name: t.n, category: t.c, tags: (t.tags || []).map((g) => g.replace(/^#/, "")), amount: (t.ac !== undefined ? t.ac / 100 : t.a).toFixed(2),
-    type: t.type, date: t.d, person_id: t.p === null ? null : Number(t.p), shares: t.shc || null, paid_by: t.by === null || t.by === undefined ? null : Number(t.by), note: t.note || "",
+    type: t.type, date: t.d, person_id: t.p === null ? null : Number(t.p), shares: t.shc || null, paid_by: t.by === null || t.by === undefined ? null : Number(t.by), note: t.note || "", account_id: t.acct || null,
   };
 }
 export function sortTx() { state.tx.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : a.ca < b.ca ? 1 : a.ca > b.ca ? -1 : 0)); }
@@ -348,18 +350,23 @@ export function fromRule(r) {
     id: r.id, n: r.name, c: r.category, a: Number(r.amount), ac: toCents(Number(r.amount)), type: r.type, tags: (r.tags || []).map((g) => "#" + g),
     p: personKey(r.person_id), shc: r.shares || null, sh: r.shares ? Object.fromEntries(Object.entries(r.shares).map(([k, v]) => [k, v / 100])) : null, by: personKey(r.paid_by),
     start: r.startDate, freq: r.frequency, every: r.interval || 1, end: r.endDate ? { type: "until", until: r.endDate } : { type: "never" },
-    endDate: r.endDate, paused: !!r.paused, varies: !!r.about, note: r.note || "", anchor: r.anchor_day || null, missed: r.missed || null, lastRun: r.last_run, raw: r,
+    endDate: r.endDate, paused: !!r.paused, varies: !!r.about, note: r.note || "", acct: r.account_id || null, anchor: r.anchor_day || null, missed: r.missed || null, lastRun: r.last_run, raw: r,
   };
 }
 
 export async function loadAll() {
   const status = state.status;
   const meKey = status.me ? String(status.me.id) : localStorage.getItem("wally.person");
-  const [people, ledger, rules, config, currency, categories, tags, icons, tagIcons, prefs, budgets] = await Promise.all([
+  const [people, ledger, rules, config, currency, categories, tags, icons, tagIcons, prefs, budgets, accounts, transfers] = await Promise.all([
     GET("/people"), GET("/ledger"), GET("/recurring"), GET("/config"), GET("/currency"), GET("/categories"), GET("/tags"), GET("/categories/icons"), GET("/tags/icons"),
     meKey ? GET("/me/prefs").catch(() => ({})) : {}, GET("/budgets").catch(() => []),
+    // Accounts are not kept for an encrypted household: nothing of them is asked for. A failed load is a failed load,
+    // never "no accounts": saving an entry would then take its account away.
+    vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers"),
   ]);
   state.budgets = budgets || [];
+  state.accounts = accounts || [];
+  state.transfers = transfers || [];
   state.people = people;
   state.tx = ledger.rows.map(fromRow);
   setStart();
@@ -403,8 +410,11 @@ export async function reloadRules() { state.rules = (await GET("/recurring")).ma
 export async function reloadBudgets() { state.budgets = await GET("/budgets"); }
 /* Another device saved something: read it all again from this device's copy */
 export async function reloadAll() {
-  const [ledger, rules, categories, icons, tags, tagIcons, irules, budgets] = await Promise.all([GET("/ledger"), GET("/recurring"), GET("/categories"), GET("/categories/icons"), GET("/tags"), GET("/tags/icons"), GET("/rules"), GET("/budgets")]);
+  const [ledger, rules, categories, icons, tags, tagIcons, irules, budgets, accounts, transfers] = await Promise.all([GET("/ledger"), GET("/recurring"), GET("/categories"), GET("/categories/icons"), GET("/tags"), GET("/tags/icons"), GET("/rules"), GET("/budgets"),
+    vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers")]);
   state.budgets = budgets;
+  state.accounts = accounts;
+  state.transfers = transfers;
   state.tx = ledger.rows.map(fromRow);
   setStart();
   state.rules = rules.map(fromRule);

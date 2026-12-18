@@ -27,3 +27,10 @@ def test_no_inline_event_handlers():
             if re.search(r"""[\s"'<]on[a-z]+=["']""", line):
                 found.append(f"{f.relative_to(ROOT)}:{n}")
     assert not found, found
+
+def test_every_bulk_action_leaves_out_entries_still_waiting_to_be_sent():
+    """An entry kept on this device until Wally is back has no id on the server: a bulk change must skip it"""
+    source = (ROOT / "web/js/pages/transactions/actions.js").read_text()
+    for name in ("bulkDelete", "bulkCategory", "bulkPerson", "bulkAccount"):
+        head = re.search(r"export async function " + name + r"\(.*?\) \{\n(.*?\n)", source).group(1)
+        assert "!x.pending" in head, name

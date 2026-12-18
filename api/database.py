@@ -46,7 +46,7 @@ STATE = {"read_only": None, "vault": None}
 
 def import_models():
     # Every table must be registered before create_all
-    from .models import app, people, api_keys, transactions, recurring_transactions, categories, tags, currency, money, vault, budget  # noqa: F401
+    from .models import app, people, api_keys, transactions, recurring_transactions, categories, tags, currency, money, vault, budget, accounts  # noqa: F401
 
 def create_db_and_tables():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -149,6 +149,10 @@ def _add_columns():
         _add_column(conn, "apikeys", "wrap", "wrap VARCHAR")
         _add_column(conn, "person", "color", "color INTEGER")
         _keep_avatar_colors(conn)
+        # Accounts (2.6): which account a transaction, or each charge of a rule, belongs to
+        _add_column(conn, "transaction", "account_id", "account_id VARCHAR")
+        _add_column(conn, "recurringtransaction", "account_id", "account_id VARCHAR")
+        conn.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_transaction_account_id ON "transaction" (account_id)')
 
 def _keep_avatar_colors(conn):
     """Avatars used to take their color from their place in the list; keep each person's for good."""
@@ -189,6 +193,41 @@ def _drop_old_budget(tables: set[str]):
         if "since" not in cols:
             conn.exec_driver_sql('DROP TABLE "budget"')
 
+def _backup_before_accounts(tables: set[str]):
+    """A 2.5 database gains the account columns: it is copied first, once (the columns are there afterwards)."""
+    with engine.connect() as conn:
+        if "transaction" not in tables or "account_id" in {c["name"] for c in inspect(conn).get_columns("transaction")}:
+            return
+    from .util import today as household_today
+    backup = BACKUP_DIR / f"pre-accounts-{household_today().isoformat()}.db"
+    if _backup_ok(backup):
+        return
+    # Copied under another name, checked, then renamed: a copy that failed halfway is never taken for the backup
+    part = backup.with_suffix(".db.part")
+    part.unlink(missing_ok=True)
+    try:
+        copy_database(DB_PATH, part)
+        if not _backup_ok(part):
+            raise OSError("the copy is not a readable database")
+        part.replace(backup)
+    except Exception:
+        part.unlink(missing_ok=True)
+        raise
+    log.info("Copied the database to %s before adding accounts", backup)
+
+def _backup_ok(path: Path) -> bool:
+    """A database file that has the transaction table and passes SQLite's own check."""
+    try:
+        if not path.exists() or path.stat().st_size == 0:
+            return False
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT 1 FROM sqlite_master WHERE name = 'transaction'").fetchone() is not None
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+
 def migrate_db():
     """Bring the database up to SCHEMA_VERSION in small additive steps.
 
@@ -206,6 +245,7 @@ def migrate_db():
         return
 
     if version >= SCHEMA_VERSION:
+        _backup_before_accounts(tables)
         _drop_old_budget(tables)
         SQLModel.metadata.create_all(engine)
         _add_columns()

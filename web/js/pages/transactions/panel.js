@@ -3,6 +3,7 @@
 import { state, t, tn, esc, f, amt, av, pname, person, tile, icon, bigMoney, dlab, dlabL, TODAY, couple } from "../../core.js";
 import { shortDesc } from "../../sched.js";
 import { txRow, owner } from "./list.js";
+import * as A from "../../accounts.js";
 
 const thisYear = () => +TODAY.slice(0, 4);
 function dateText(d) { return dlabL(d) + (d.slice(0, 4) === TODAY.slice(0, 4) ? "" : " " + d.slice(0, 4)); }
@@ -57,9 +58,13 @@ export function txPanel(x, phone) {
   const repText = x.rec ? (rule ? shortDesc(rule) : t("Repeats")) : null;
   // Tags read as in the list: plain text. Empty tags and notes are a quiet way in to Edit on phones only.
   const tags = x.tags.length ? '<span class="tx-ptags">' + x.tags.map((g) => esc(g)).join(" ") + "</span>" : phone ? muted(t("Add a tag")) : "";
+  // With accounts: where the money came from and where it went. Spending leaves an account for a payee, income comes the other way.
+  const ft = A.any() ? A.fromTo(x) : null;
   const fields = [
     [t("Category"), tile(x.c, 22) + "<span>" + esc(x.c) + "</span>"],
     [t("Who"), av(owner(x), "sm") + "<span>" + whoText(x) + "</span>"],
+    ft && [t("From"), "<span>" + esc(ft.from) + "</span>"],
+    ft && [t("To"), "<span>" + esc(ft.to) + "</span>"],
     pb && [t("Paid by"), av(pb, "sm") + "<span>" + esc(pname(pb)) + "</span>"],
     tags && [t("Tags"), tags],
     repText && [t("Repeats"), "<span>" + esc(repText) + "</span>", true],

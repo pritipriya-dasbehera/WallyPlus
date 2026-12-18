@@ -98,7 +98,8 @@ async function freshCode(secret) {
 const browser = await chromium.launch();
 async function open(base, { width = 1440, height = 900, person, theme = "light" } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme, serviceWorkers: "block" });
-  if (person) await ctx.addInitScript((p) => localStorage.setItem("wally.person", p), person);
+  // The browser remembers who signed in last (wally.lastSignin): with it, the password is asked for straight away, without "Who is signing in?"
+  if (person) await ctx.addInitScript((p) => { localStorage.setItem("wally.person", p); localStorage.setItem("wally.lastSignin", p); }, person);
   const page = await ctx.newPage();
   page.errors = [];
   page.on("console", (m) => { if (m.type() === "error") page.errors.push(m.text()); });
@@ -267,8 +268,8 @@ try {
   {
     const page = alex;
     const sessions = await page.evaluate(() => fetch("/api/sessions").then((r) => r.json()));
-    // (the API call that turned sign-in on is a third one, as Alex)
-    ok(sessions.length === 3 && sessions.every((s) => s.person_id === 1 || s.person_id === 2) && sessions.some((s) => s.person_id === 1 && s.current) && sessions.some((s) => s.person_id === 2 && !s.current), "sessions: every browser listed, each with who is on it");
+    // (the API call that turned sign-in on is a third one, as Alex; the browser that signed in again from a bookmark is a fourth)
+    ok(sessions.length === 4 && sessions.every((s) => s.person_id === 1 || s.person_id === 2) && sessions.some((s) => s.person_id === 1 && s.current) && sessions.some((s) => s.person_id === 2 && !s.current), "sessions: every browser listed, each with who is on it");
     await page.goto(demo.base + "/settings/security/browsers", { waitUntil: "networkidle" });
     await page.waitForFunction(() => /Last seen/.test(document.getElementById("set-pane").textContent));
     const pane = await page.textContent("#set-pane");

@@ -14,3 +14,15 @@ tests
 scripts
 assets
 utils
+
+# Secrets and private files never go into the image, at any depth
+**/.env
+**/.env.*
+!**/.env.example
+**/.mcp.json
+**/*.pem
+**/*.key
+**/.tmp
+**/.agent
+wally-2x-breaking-changes.md
+**/.claude/settings.local.json

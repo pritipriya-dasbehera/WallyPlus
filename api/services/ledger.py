@@ -2,6 +2,7 @@
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
+from ..models.accounts import Account
 from ..models.people import Person
 from ..models.categories import Category
 from ..models.tags import Tag
@@ -27,6 +28,15 @@ def ensure_tags(db: Session, tags: list[str]):
     for tag in tags:
         if not db.get(Tag, tag):
             db.add(Tag(name=tag))
+
+def clean_account(db: Session, data: dict) -> dict:
+    """The account of a transaction or rule: empty means none, and one that does not exist is refused."""
+    account = data.get("account_id")
+    if account in (None, ""):
+        data["account_id"] = None
+    elif not db.get(Account, account):
+        raise HTTPException(status_code=400, detail="This account does not exist.")
+    return data
 
 def resolve_owner(db: Session, data: dict, actor_person: int | None, ids: list[int] | None = None) -> dict:
     """Validate person, shares and paid_by on a transaction or rule, filling in what is implied.

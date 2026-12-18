@@ -12,7 +12,8 @@ from ..database import get_session
 from ..models.transactions import Transaction, TransactionCreate, TransactionUpdate, TransactionPublic, TransactionRestore, BulkAction
 from ..models.people import Person
 from ..models.money import ImportRule
-from ..services.ledger import resolve_owner, clean_tags, ensure_category, ensure_tags, people_ids
+from ..models.accounts import Account
+from ..services.ledger import resolve_owner, clean_tags, clean_account, ensure_category, ensure_tags, people_ids
 from ..util import today as household_today, to_cents
 from .auth import Actor, check_login, flag
 
@@ -39,6 +40,7 @@ def prepare(db: Session, data: dict, actor: Actor, ids: list[int] | None = None)
     if not data["category"]:
         raise HTTPException(status_code=400, detail="Pick a category.")
     data = resolve_owner(db, data, actor.person_id, ids)
+    data = clean_account(db, data)
     ensure_category(db, data["category"])
     ensure_tags(db, data["tags"])
     return data
@@ -54,7 +56,7 @@ def read_transactions(
 def _json(value):
     return json.loads(value) if isinstance(value, str) else value
 
-LEDGER_COLUMNS = ["id", "date", "name", "category", "cents", "type", "created", "person_id", "created_by", "shares", "paid_by", "tags", "recurring_id", "note", "group_id", "import_ref", "source"]
+LEDGER_COLUMNS = ["id", "date", "name", "category", "cents", "type", "created", "person_id", "created_by", "shares", "paid_by", "tags", "recurring_id", "note", "group_id", "import_ref", "source", "account_id"]
 
 @router.get("/ledger")
 def read_ledger(
@@ -69,7 +71,7 @@ def read_ledger(
     to be quick on a Raspberry Pi with tens of thousands of transactions.
     """
     rows = db.connection().exec_driver_sql(
-        'SELECT id, date, name, category, amount, type, person_id, shares, paid_by, tags, "recurringID", note, created_by, group_id, import_ref, source, created_date '
+        'SELECT id, date, name, category, amount, type, person_id, shares, paid_by, tags, "recurringID", note, created_by, group_id, import_ref, source, created_date, account_id '
         'FROM "transaction" ORDER BY date DESC, created_date DESC'
     ).fetchall()
     out = []
@@ -79,7 +81,7 @@ def read_ledger(
             r[0], r[1][:10], r[2], r[3], round(float(r[4]) * 100), "i" if r[5] == "income" else "e", str(r[16])[:19], r[6], r[12],
             _json(r[7]) if r[7] and r[7] != "null" else None, r[8],
             _json(tags) if tags and tags != "[]" else None, r[10] or None, r[11] or None, r[13],
-            r[14] or None, _json(r[15]) if r[15] and r[15] != "null" else None,
+            r[14] or None, _json(r[15]) if r[15] and r[15] != "null" else None, r[17],
         ]
         while row[-1] is None:
             row.pop()
@@ -324,7 +326,7 @@ def update_transaction(
         "name": db_transaction.name, "category": db_transaction.category, "tags": db_transaction.tags,
         "amount": db_transaction.amount, "type": db_transaction.type, "date": db_transaction.date,
         "person_id": db_transaction.person_id, "shares": db_transaction.shares, "paid_by": db_transaction.paid_by,
-        "note": db_transaction.note, **changes,
+        "note": db_transaction.note, "account_id": db_transaction.account_id, **changes,
     }
     # A new amount or a new owner makes the old shares meaningless unless new ones came with it
     if ("amount" in changes or "person_id" in changes) and "shares" not in changes:
@@ -379,7 +381,7 @@ def bulk_transactions(
     db: Annotated[Session, Depends(get_session)],
     actor: Actor = Depends(check_login),
 ):
-    """Delete several transactions, or change their category or person, at once."""
+    """Delete several transactions, or change their category, person or account, at once."""
     rows = [t for t in (db.get(Transaction, i) for i in body.ids) if t]
     if body.action == "delete":
         for t in rows:
@@ -393,6 +395,7 @@ def bulk_transactions(
             "name": t.name, "category": body.category or t.category, "tags": t.tags, "amount": t.amount,
             "type": t.type, "date": t.date, "person_id": body.person_id if body.set_person else t.person_id,
             "shares": t.shares if not body.set_person else None, "paid_by": t.paid_by, "note": t.note,
+            "account_id": body.account_id if body.set_account else t.account_id,
         }
         t.sqlmodel_update(prepare(db, data, actor, ids))
         db.add(t)
@@ -414,7 +417,10 @@ def restore_transactions(
         data = t.model_dump()
         if data.get("created_date") is None:
             data.pop("created_date", None)
-        owner = prepare(db, {k: data[k] for k in ("name", "category", "tags", "amount", "type", "date", "person_id", "shares", "paid_by", "note")}, actor, ids)
+        # The account may be gone by now (deleted and its entries moved): it comes back with none
+        if data.get("account_id") and not db.get(Account, data["account_id"]):
+            data["account_id"] = None
+        owner = prepare(db, {k: data[k] for k in ("name", "category", "tags", "amount", "type", "date", "person_id", "shares", "paid_by", "note", "account_id")}, actor, ids)
         data.update(owner)
         row = Transaction(**data)
         db.add(row)

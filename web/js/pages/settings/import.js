@@ -6,6 +6,7 @@ import { t, tn, esc, state, f, num, dlab, pname, couple, parseAmt, POST, GET, re
 import { toast, errorToast, empty } from "../../ui.js";
 import { refresh } from "../../shell.js";
 import { group, gi, ico, linkBtn, loadScript, download, paint, segK as seg } from "./common.js";
+import * as A from "../../accounts.js";
 
 const PAPA = "/js/vendors/papaparse.min.js";
 const PAGE = 100;
@@ -14,7 +15,7 @@ const WALLY = ["date", "name", "category", "amount", "type", "tags", "person", "
 const FIELDS = () => [
   ["", t("Don’t import")], ["date", t("Date")], ["name", t("Name")], ["amount", t("Amount")], ["type", t("Type")], ["category", t("Category")],
   ["tags", t("Tags")], ["person", t("Whose")], ["paid_by", t("Paid by")], ["note", t("Note")],
-];
+].concat(A.any() ? [["account", t("Account")]] : []);
 /* Bank exports name their columns in many languages */
 const GUESS = [
   ["date", /^(date|fecha|data|datum|dia|day|booking|value date|fecha valor|f\. ?valor|transaction date|buchungstag|valuta)/i],
@@ -113,6 +114,7 @@ function previewHtml() {
     return '<select class="w-imp-sel" data-dec="' + it.index + '" data-k="dec:' + it.index + '" aria-label="' + esc(t("What to do with {name}", { name: it.row.name })) + '">' +
       opts.map(([v, l]) => '<option value="' + v + '"' + ((ch.action || "") === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>";
   };
+  const withAccount = map.includes("account");
   const rows = items.slice(0, limit).map((it) => {
     const r = it.row, ch = choice[it.index], [label, cls] = st[it.status];
     const adding = ch.action === "add";
@@ -121,7 +123,8 @@ function previewHtml() {
     return '<tr class="' + (it.status === "skipped" ? "w-imp-skip" : "") + (it.status === "possible" && !ch.action ? " w-imp-open" : "") + '"><td>' + statusCell + "</td><td>" + esc(dlab(r.date)) + "</td><td>" + esc(r.name) + "</td>" +
       '<td class="amt w-imp-amt">' + (r.type === "income" ? "+" : "−") + esc(f(Number(r.amount))) + "</td>" +
       "<td>" + (it.status === "skipped" ? "" : adding ? catSel(it) : esc(it.match ? it.match.category : "")) + "</td>" +
-      (people.length >= 2 ? "<td>" + (it.status === "skipped" ? "" : adding ? who(it) : esc(it.match ? pname(it.match.person_id) : "")) + "</td>" : "") + "</tr>";
+      (people.length >= 2 ? "<td>" + (it.status === "skipped" ? "" : adding ? who(it) : esc(it.match ? pname(it.match.person_id) : "")) + "</td>" : "") +
+      (withAccount ? "<td>" + (it.status === "skipped" || !adding ? "" : it.account_id ? esc(A.name(it.account_id)) : it.account_unknown ? '<span class="w-hint">' + esc(t("No account called “{name}”: left empty", { name: it.row.account })) + "</span>" : esc(t("No account"))) + "</td>" : "")  + "</tr>";
   });
   const more = items.length > limit ? '<div class="w-gmore">' + linkBtn(t("Show {n} more", { n: num(Math.min(PAGE, items.length - limit)) }), ' data-act="more" data-k="more"') + "</div>" : "";
   const bad = prev.bad.length ? '<details class="w-imp-bad"><summary>' + tn(prev.bad.length, "{n} row can’t be read and is left out", "{n} rows can’t be read and are left out") + "</summary><ul>" +
@@ -135,8 +138,8 @@ function previewHtml() {
     '<div class="w-group"><div class="w-imp-opts">' + seg("imp-filter", filters, filter, t("Show rows"), "sm") + fillAll() +
     '<span class="w-hint">' + t("Already added: the same amount within 3 days and a similar name, typed by hand. It is kept once, with the bank’s name as its source.") + "</span></div>" +
     '<div class="w-scroll"><table class="w-table w-imp-prev"><thead><tr><th scope="col">' + t("What happens") + '</th><th scope="col">' + t("Date") + '</th><th scope="col">' + t("Name") + '</th><th scope="col" class="w-imp-amt">' + t("Amount") + '</th><th scope="col">' + t("Category") + "</th>" +
-    (people.length >= 2 ? '<th scope="col">' + t("Whose") + "</th>" : "") + "</tr></thead><tbody>" +
-    (rows.join("") || '<tr><td colspan="6">' + empty("filter", t("No rows here"), "") + "</td></tr>") + "</tbody></table></div>" + more + "</div>" + bad + "</div>" +
+    (people.length >= 2 ? '<th scope="col">' + t("Whose") + "</th>" : "") + (withAccount ? '<th scope="col">' + t("Account") + "</th>" : "") + "</tr></thead><tbody>" +
+    (rows.join("") || '<tr><td colspan="' + (5 + (people.length >= 2 ? 1 : 0) + (withAccount ? 1 : 0)) + '">' + empty("filter", t("No rows here"), "") + "</td></tr>") + "</tbody></table></div>" + more + "</div>" + bad + "</div>" +
     '<div class="w-imp-foot" id="imp-foot"></div>';
 }
 /* Rows the file and the rules left without a category can all get one at once */
@@ -172,7 +175,7 @@ function done() {
 }
 function exportGroup() {
   return group(t("Export"), [
-    gi(ico("download"), t("Export everything"), t("CSV with date, name, category, amount, type, tags, person, paid by, shares and note. Imports back into Wally."),
+    gi(ico("download"), t("Export everything"), t("CSV with date, name, category, amount, type, tags, person, paid by, shares, note and account. Imports back into Wally."),
       '<button type="button" class="w-btn ghost" data-act="export" data-k="export"' + (state.tx.length ? "" : " disabled") + ">" + t("Export CSV") + "</button>"),
   ]);
 }
@@ -273,7 +276,7 @@ function buildRows() {
     rows.push({
       line, date, name: at(r, "name").slice(0, 200), amount: Math.abs(n).toFixed(2), type,
       category: at(r, "category"), tags: readTags(at(r, "tags")), person: at(r, "person"),
-      paid_by: byName[at(r, "paid_by").toLocaleLowerCase()] || "", note: at(r, "note"),
+      paid_by: byName[at(r, "paid_by").toLocaleLowerCase()] || "", note: at(r, "note"), account: at(r, "account"),
     });
   });
   return { rows, bad };
@@ -310,6 +313,7 @@ async function commit() {
       return {
         ...row, category: ch.category || row.category, import_ref: it.import_ref, action: ch.action, match_id: ch.action === "match" && it.match ? it.match.id : null,
         person_id: ch.who && ch.who !== "shared" ? Number(ch.who) : null, shared: ch.who === "shared" && state.people.length >= 2,
+        account_id: it.account_id || null,
       };
     });
     result = await POST("/import/commit", { rows });
@@ -335,8 +339,8 @@ async function exportAll() {
       tx.by ? pname(tx.by) : "",
       tx.shc ? Object.entries(tx.shc).map(([k, c]) => pname(k) + ":" + (c / 100).toFixed(2)).join(";") : "",
       tx.note || "",
-    ]);
-    const csv = window.Papa.unparse({ fields: WALLY, data });
+    ].concat(A.enabled() ? [tx.acct && A.account(tx.acct) ? A.name(tx.acct) : ""] : []));
+    const csv = window.Papa.unparse({ fields: A.enabled() ? WALLY.concat("account") : WALLY, data });
     const name = "wally-" + TODAY + ".csv";
     download(name, "﻿" + csv, "text/csv;charset=utf-8");
     toast(tn(list.length, "Exported {n} transaction as {file}", "Exported {n} transactions as {file}", { file: name }));

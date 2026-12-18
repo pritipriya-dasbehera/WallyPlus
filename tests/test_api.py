@@ -881,6 +881,7 @@ KEY_READ = {
     "/transactions/search", "/recurring", "/recurring/{recurring_transaction_id}", "/categories", "/categories/icons", "/categories/stats",
     "/categories/{category_name}/usage", "/tags", "/tags/icons", "/tags/stats", "/people", "/people/{person_id}/usage",
     "/people/from-tag/preview", "/currency", "/summary/monthly", "/auth/status", "/login/check", "/budgets",
+    "/accounts", "/accounts/{account_id}/usage", "/transfers",
 }
 KEY_WRITE = {
     ("POST", "/transactions"), ("POST", "/transactions/group"), ("PUT", "/transactions/{transaction_id}"), ("DELETE", "/transactions/{transaction_id}"),

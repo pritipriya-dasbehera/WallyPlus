@@ -70,6 +70,7 @@ def make_transaction(rule: RecurringTransaction, on: date) -> Transaction:
         person_id=rule.person_id,
         shares=dict(rule.shares) if rule.shares else None,
         paid_by=rule.paid_by,
+        account_id=rule.account_id,
         recurringID=str(rule.id),
     )
 

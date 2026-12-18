@@ -5,12 +5,15 @@ import { chromium } from "playwright";
 const BASE = process.env.BASE || "http://localhost:8891";
 let fails = 0;
 const ok = (c, m, extra) => { console.log((c ? "  ok   " : "  FAIL ") + m + (extra !== undefined && !c ? " — " + JSON.stringify(extra) : "")); if (!c) fails++; };
+// WALLY_TODAY=2026-12-10 runs it on that day: give the server the same variable. The figures below are those of the demo as it is early in a month.
+const FIXED = process.env.WALLY_TODAY ? new Date(process.env.WALLY_TODAY + "T12:00:00") : null;
 const browser = await chromium.launch();
 async function open(kind = "desktop", path = "/") {
   const opts = kind === "phone" ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 900 } };
   const ctx = await browser.newContext({ ...opts, serviceWorkers: "block" });
   await ctx.addInitScript(() => { localStorage.setItem("wally.person", "1"); });
   const p = await ctx.newPage();
+  if (FIXED) await p.clock.install({ time: FIXED });
   p.errors = [];
   p.on("console", (m) => { if (m.type() === "error") p.errors.push(m.text()); });
   p.on("pageerror", (e) => p.errors.push("PAGEERROR " + e.message));
@@ -23,7 +26,15 @@ const txt = (p, sel) => p.$eval(sel, (e) => e.innerText).catch(() => '');
 let p = await open('desktop', '/budget');
 // B1
 const lead = await txt(p, '.bg-sum');
-ok(/Left to spend/.test(lead) && /a day until \w+ \d+/.test(lead) && /Spent\s*1,9\d\d\.\d\d\s€/.test(lead) && /Bills still due/.test(lead) && /Limit\s*2,700\.00\s€/.test(lead), 'B1 lead: left to spend, per day until the month ends, then a bar with a key: spent, bills still due, limit', lead);
+ok(/(Left to spend|Over the limit)/.test(lead) && (/Over the limit/.test(lead) || /a day until \w+ \d+/.test(lead)) && /Spent\s*[\d,]+\.\d\d\s€/.test(lead) && /Bills still due/.test(lead) && /Limit\s*2,700\.00\s€/.test(lead), 'B1 lead: left to spend, per day until the month ends, then a bar with a key: spent, bills still due, limit', lead);
+// The sums are the ledger's: what the page calls Spent is this month's expenses, added up from every row of /ledger (accounts and transfers change nothing)
+{
+  const L = (await api(p, '/ledger')).j, ci = (n) => L.columns.indexOf(n), month = (FIXED ? FIXED.toISOString() : new Date().toISOString()).slice(0, 7);
+  const day = FIXED ? FIXED.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const spent = L.rows.filter((r) => r[ci('type')] === 'e' && r[ci('date')].slice(0, 7) === month && r[ci('date')] <= day).reduce((a, r) => a + r[ci('cents')], 0);
+  const shown = Math.round(parseFloat(lead.match(/Spent\s*([\d,]+\.\d\d)/)[1].replace(/,/g, '')) * 100);
+  ok(shown === spent, 'B1 Spent on the page is the ledger\'s expenses of the month, added up', { shown, spent });
+}
 ok((await p.$$('.bg-lead .bg-bar')).length === 1 && (await p.$$('.bg-lead .bg-bar u')).length === 1, 'B1 the lead has its own bar, with the even-share mark');
 const names = await p.$$eval('.bg-row h6', (l) => l.map((h) => h.textContent));
 ok(names.join() === 'Groceries,Utilities,Food,Shopping,Entertainment,Travel', 'B1 rows by limit, largest first; yearly after', names);
@@ -32,14 +43,14 @@ await p.click('.w-pswitch-b'); await p.waitForTimeout(200);
 const pmenu = await txt(p, '.w-pswitch-m');
 ok(/Everyone/.test(await txt(p, '.w-pswitch-b')) && (await p.$$('.w-pswitch-m button:disabled')).length === 2 && (await p.$$('.w-pswitch-m [data-scope]')).length === 0 && /Budget is for the whole household/.test(pmenu), 'B1 the person menu says Everyone; the people are disabled, and it says why', pmenu);
 await p.keyboard.press('Escape');
-ok(/of 200\.00\s€ · 24\.00\s€ still due/.test(await txt(p, '[data-bid="Utilities"]')) && !/%/.test(await txt(p, '.bg-list')) && !/%/.test(await txt(p, '.bg-key')) && !/still due/.test(await txt(p, '[data-bid="Entertainment"]')) && !/this year/.test(await txt(p, '[data-bid="Travel"]')), 'B1 bills still due named only when they put a limit over');
+ok(/of 200\.00\s€( · [\d,]+\.\d\d\s€ still due)?/.test(await txt(p, '[data-bid="Utilities"]')) && !/%/.test(await txt(p, '.bg-list')) && !/%/.test(await txt(p, '.bg-key')) && !/still due/.test(await txt(p, '[data-bid="Entertainment"]')) && !/this year/.test(await txt(p, '[data-bid="Travel"]')), 'B1 bills still due named only when they put a limit over');
 ok(/left for Groceries/.test(await txt(p, '#bg-insp')), 'B1 the panel opens on the first limit');
 await p.click('[data-bid="Shopping"]'); await p.waitForTimeout(300);
 const insp = await txt(p, '#bg-insp');
-ok(/over for Shopping/.test(insp) && !/Even pace|usual/.test(insp) && /Spent\s*128\.99\s€ of 120\.00\s€/.test(insp) && !/%/.test(insp) && /Remove limit/.test(insp), 'B1 a row opens its panel: spent of the limit, no pace or usual rows', insp.slice(0, 160));
+ok(/(over|left) for Shopping/.test(insp) && !/Even pace|usual/.test(insp) && /Spent\s*[\d,]+\.\d\d\s€ of 120\.00\s€/.test(insp) && !/%/.test(insp) && /Remove limit/.test(insp), 'B1 a row opens its panel: spent of the limit, no pace or usual rows', insp.slice(0, 160));
 await p.hover('.bg-lead .bg-bar', { position: { x: 10, y: 3 } }); await p.waitForTimeout(250);
 const tipT = await txt(p, '#tip');
-ok(await p.$eval('#tip', (e) => e.classList.contains('on')) && /^Everything/.test(tipT) && /Spent\s*1,9\d\d\.\d\d\s€/.test(tipT) && /(Left to spend|Over the limit)\s*[\d,]+\.\d\d\s€/.test(tipT) && /Even pace by today\s*[\d,]+\.\d\d\s€/.test(tipT) && /Above the even pace\s*[\d,]+\.\d\d\s€/.test(tipT) && /same amount each day/.test(tipT), 'B1 hovering anywhere on the bar: spent, left or over, the even pace and how far apart', tipT);
+ok(await p.$eval('#tip', (e) => e.classList.contains('on')) && /^Everything/.test(tipT) && /Spent\s*[\d,]+\.\d\d\s€/.test(tipT) && /(Left to spend|Over the limit)\s*[\d,]+\.\d\d\s€/.test(tipT) && /Even pace by today\s*[\d,]+\.\d\d\s€/.test(tipT) && /Above the even pace\s*[\d,]+\.\d\d\s€/.test(tipT) && /same amount each day/.test(tipT), 'B1 hovering anywhere on the bar: spent, left or over, the even pace and how far apart', tipT);
 await p.mouse.move(5, 5); await p.waitForTimeout(250);
 ok(await p.$eval('#tip', (e) => !e.classList.contains('on')), 'B1 and the tooltip goes when the mouse leaves');
 // B3 edit
@@ -55,13 +66,15 @@ ok((await p.$$('[data-bid="Shopping"]')).length === 0 && /Limit removed/.test(aw
 await p.click('#toast-undo'); await p.waitForTimeout(800);
 ok((await p.$$('[data-bid="Shopping"]')).length === 1, 'B3 Undo brings it back');
 // A category without a limit: selected, the sheet opens to set one
-ok((await p.$$('.bg-none[data-limit="Healthcare"]')).length === 1, 'B3 a category without a limit can be selected');
-await p.click('.bg-none[data-limit="Healthcare"]'); await p.waitForTimeout(300);
+// Which categories without a limit this month offers depends on what was spent so far
+const noLimit = (await p.$$eval('.bg-none[data-limit]', (l) => l.map((b) => b.dataset.limit).filter(Boolean)))[0];
+ok(!!noLimit, 'B3 a category without a limit can be selected', noLimit);
+await p.click('.bg-none[data-limit="' + noLimit + '"]'); await p.waitForTimeout(300);
 const hcSug = await p.inputValue('#lim-amt');
-ok(/^\d+0\.00$/.test(hcSug) && /Healthcare/.test(await txt(p, '#dlg')) && (await p.$$('#dlg #lim-per')).length === 1 && !/Remove limit/.test(await txt(p, '#dlg')), 'B3 its sheet starts from what is usually spent, rounded up to ten; Month or Year; nothing to remove', hcSug);
+ok(/^\d+0\.00$/.test(hcSug) && new RegExp(noLimit).test(await txt(p, '#dlg')) && (await p.$$('#dlg #lim-per')).length === 1 && !/Remove limit/.test(await txt(p, '#dlg')), 'B3 its sheet starts from what is usually spent, rounded up to ten; Month or Year; nothing to remove', hcSug);
 await p.fill('#lim-amt', '100'); await p.click('[data-dlg-ok]'); await p.waitForTimeout(600);
-ok((await p.$$('[data-bid="Healthcare"]')).length === 1 && (await p.$$('.bg-none[data-limit="Healthcare"]')).length === 0, 'B3 saved: it moves up among the limits');
-await api(p, '/budgets?category=Healthcare&month=' + new Date().toISOString().slice(0, 7), 'DELETE');
+ok((await p.$$('[data-bid="' + noLimit + '"]')).length === 1 && (await p.$$('.bg-none[data-limit="' + noLimit + '"]')).length === 0, 'B3 saved: it moves up among the limits');
+await api(p, '/budgets?category=' + noLimit + '&month=' + new Date().toISOString().slice(0, 7), 'DELETE');
 await p.reload({ waitUntil: 'networkidle' }); await p.waitForTimeout(400);
 // B8 past month
 await p.click('[data-step="-1"]'); await p.waitForTimeout(400);
@@ -83,7 +96,7 @@ ok(/Everything/.test(await txt(p, '#dlg h5')) && /^\d+00\.00$/.test(allSug) && /
 ok((await api(p, '/budgets', 'PUT', { category: '', period: 'year', amount: '30000', month: m })).s === 400, 'B9 the API refuses a yearly limit for everything');
 p.errors = p.errors.filter((e) => !/status of 400/.test(e)); // that refusal, asked for on purpose
 await p.fill('#lim-amt', '2700'); await p.click('[data-dlg-ok]'); await p.waitForTimeout(600);
-ok(/Left to spend/.test(await txt(p, '.bg-sum')), 'B9 set: the page leads with what is left again');
+ok(/Left to spend|Over the limit/.test(await txt(p, '.bg-sum')), 'B9 set: the page leads with what is left (or what it is over) again');
 await p.click('.bg-sum [data-limit=""]'); await p.waitForTimeout(300);
 ok((await p.inputValue('#lim-amt')) === '2700.00' && /Remove limit/.test(await txt(p, '#dlg')), 'B9 Edit on the lead opens its sheet: change it or remove it');
 await p.keyboard.press('Escape'); await p.waitForTimeout(200);
@@ -113,11 +126,11 @@ const prevM = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth
 await p.goto(BASE + '/review?m=' + prevM, { waitUntil: 'networkidle' }); await p.waitForTimeout(600);
 const rb = await txt(p, '.w-mrev section[aria-labelledby="mr-bud"]');
 const order = await p.$$eval('.w-mrev h2', (l) => l.map((h) => h.textContent));
-ok(/Budget/.test(rb) && /42\.07\s€ left · 3 of 5 categories within/.test(rb) && /Groceries\s*630\.20\s€ of 600\.00\s€\s*30\.20\s€ over/.test(rb) && /^Everything/.test((await txt(p, '.w-mrev .w-mrbrow')).trim()), 'Recap: the month\'s limits, everything first, what was over; the header gives the month, then the categories', rb.slice(0, 200));
+ok(/Budget/.test(rb) && /[\d,]+\.\d\d\s€ (left|over) · \d of \d categories within/.test(rb) && /Groceries\s*[\d,]+\.\d\d\s€ of 600\.00\s€\s*[\d,]+\.\d\d\s€ (over|left)/.test(rb) && /^Everything/.test((await txt(p, '.w-mrev .w-mrbrow')).trim()), 'Recap: the month\'s limits, everything first, what was over; the header gives the month, then the categories', rb.slice(0, 200));
 ok(order.indexOf('Budget') === order.indexOf('What changed') + 1, 'Recap: Budget right after What changed', order);
 ok((await p.$eval('.w-mrev .w-mrbrow', (a) => a.getAttribute('href'))) === '/budget?m=' + prevM, 'Recap: a limit opens Budget on that month');
 await p.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); await p.waitForTimeout(300);
-ok(/Budget/.test(await txt(p, '#w-print')) && /Groceries\s*630\.20\s€ of 600\.00\s€\s*30\.20\s€ over/.test(await txt(p, '#w-print .pr-bud')), 'Recap PDF: the same limits');
+ok(/Budget/.test(await txt(p, '#w-print')) && /Groceries\s*[\d,]+\.\d\d\s€ of 600\.00\s€\s*[\d,]+\.\d\d\s€ (over|left)/.test(await txt(p, '#w-print .pr-bud')), 'Recap PDF: the same limits');
 await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
 await p.click('[data-mrsc="1"]'); await p.waitForTimeout(400);
 ok((await p.$$('.w-mrev section[aria-labelledby="mr-bud"]')).length === 0, 'Recap: one person\'s recap has no household limits');
@@ -155,7 +168,7 @@ await api(p, '/transactions', 'POST', { type: 'expense', category: 'Groceries', 
 await p.reload({ waitUntil: 'networkidle' }); await p.waitForTimeout(400);
 await p.click('[data-bid="Groceries"]'); await p.waitForTimeout(300);
 const past2 = await p.$eval('#bg-insp', (box) => { const r = box.getBoundingClientRect().right; return [...box.querySelectorAll('.rec-kv b')].filter((b) => b.getBoundingClientRect().right > r + 0.5).length; });
-ok(past2 === 0 && await p.$eval('#bg-insp .bg-txn', (e) => e.scrollWidth > e.clientWidth), 'B1 a long name ends in an ellipsis; every amount stays inside the panel', past2);
+ok(past2 === 0 && await p.$$eval('#bg-insp .bg-txn', (l) => l.some((e) => /Fira Medieval/.test(e.textContent) && e.scrollWidth > e.clientWidth)), 'B1 a long name ends in an ellipsis; every amount stays inside the panel', past2);
 ok(p.errors.length === 0, 'panel: no console errors', p.errors);
 await p.done();
 await browser.close();

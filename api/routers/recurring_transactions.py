@@ -10,14 +10,14 @@ from ..database import get_session
 from ..models.transactions import Transaction
 from ..models.recurring_transactions import RecurringTransaction, RecurringTransactionCreate, RecurringTransactionUpdate, RecurringTransactionDelete, RecurringTransactionPublic
 from ..services.engine import run_rule, next_date, dates_between, make_transaction
-from ..services.ledger import resolve_owner, clean_tags, ensure_category, ensure_tags
+from ..services.ledger import resolve_owner, clean_tags, clean_account, ensure_category, ensure_tags
 from ..util import today as household_today
 from .auth import Actor, check_login
 
 router = APIRouter(tags=["Recurring Transactions"], dependencies=[Depends(check_login)])
 
 SCHEDULE = ("startDate", "frequency", "interval")
-FIELDS = ("name", "category", "tags", "amount", "type", "person_id", "shares", "paid_by")
+FIELDS = ("name", "category", "tags", "amount", "type", "person_id", "shares", "paid_by", "account_id")
 
 class EndRule(BaseModel):
     date: date
@@ -34,6 +34,7 @@ def _get(db: Session, rule_id: UUID) -> RecurringTransaction:
 def _prepare(db: Session, data: dict, actor: Actor) -> dict:
     data["tags"] = clean_tags(data.get("tags"))
     data = resolve_owner(db, data, actor.person_id)
+    data = clean_account(db, data)
     ensure_category(db, data["category"])
     ensure_tags(db, data["tags"])
     return data

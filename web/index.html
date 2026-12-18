@@ -29,7 +29,7 @@
         review: ["sched", "budget", "pages/review"]
       };
       var page = PAGES[location.pathname.split("/")[1]] || PAGES.dashboard;
-      ["core", "ui", "shell"].concat(page).forEach(function (f) {
+      ["core", "ui", "shell", "accounts"].concat(page).forEach(function (f) {
         var l = document.createElement("link");
         l.rel = "modulepreload"; l.href = "/js/" + f + ".js";
         document.head.appendChild(l);
@@ -48,6 +48,7 @@
   <link rel="stylesheet" href="/css/transactions.css">
   <link rel="stylesheet" href="/css/recurring.css">
   <link rel="stylesheet" href="/css/budget.css">
+  <link rel="stylesheet" href="/css/accounts.css">
   <link rel="stylesheet" href="/css/add.css">
   <link rel="stylesheet" href="/css/settings.css">
   <link rel="stylesheet" href="/css/signin.css">

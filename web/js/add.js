@@ -23,6 +23,7 @@ import * as Q from "./add/queue.js";
 import { fqOf, formRule, nextText, notesHtml, lc1, shortLabel, clampInt, withYear as dShort, withYearW as dShortW } from "./add/repeat.js";
 import { isPhone, typeSeg, catBox, press, pickList, freqCells, KEYPAD, chev, pickRow, syncPicks, phoneAmount, repeatPage, catPage, splitPage } from "./add/phone.js";
 import { calHtml, calKey, monthStep } from "./add/datepick.js";
+import * as A from "./accounts.js";
 
 export { flushQueue } from "./add/queue.js";
 
@@ -31,7 +32,7 @@ let ad = blank("expense");
 let opener = null;          // where focus goes back to on close
 let layout = "";            // "desk" or "phone"
 let cache = { payees: [], cats: [], tags: [], incomeW: {} };
-let built = { split: "", parts: "", sm: "", by: "" }; // which structure the share and part rows, and the two menus' options, were drawn for
+let built = { split: "", parts: "", sm: "", by: "", acct: "" }; // which structure the share and part rows, and the two menus' options, were drawn for
 
 function me() { return state.me && person(state.me) ? state.me : state.people.length ? String(state.people[0].id) : null; }
 function keys() { return C.peopleKeys(); }
@@ -41,13 +42,14 @@ function blank(type) {
     by: null, date: "today", cal: null, calF: "", tags: [], tagDraft: "", note: "",
     rep: false, fq: "monthly", every: "3", unit: "weekly", end: "never", until: "", count: "12", about: false,
     split: false, parts: [], sugg: [], hl: 0, catQ: null, copts: [], chl: 0, touched: {}, edit: null, group: null, rule: null,
-    step: "main", from: "", scroll: 0, busy: false, serr: "", amtTried: false, nameTried: false, snap: "", repeatOpen: false, more: false,
+    acct: "", step: "main", from: "", scroll: 0, busy: false, serr: "", amtTried: false, nameTried: false, snap: "", repeatOpen: false, more: false,
   };
 }
 function reset(type) {
   ad = blank(type);
   ad.who = me();
   ad.by = me();
+  ad.acct = A.lastHere();
   if (ad.type === "income") ad.cat = C.incomeCategory();
 }
 const isEdit = () => !!(ad.edit || ad.group || ad.rule);
@@ -59,6 +61,8 @@ const shared = () => ad.who === "shared" && couple();
 const fromRuleTx = () => !!(ad.edit && ad.edit.rec && ad.edit.rid && !ad.group);
 const editing = () => ad.edit || (ad.group && ad.group[0]) || null;
 const pending = () => !!(editing() && editing().pending);
+/* A transfer is a third choice beside Expense and Income, with two accounts to move between; not while editing */
+const canTransfer = () => A.enabled() && !isEdit() && A.active().length >= 2;
 const canRepeat = () => !ad.split && !ad.group && !pending() && !fromRuleTx();
 
 /* The amount, in euros, when it is a usable one (0 otherwise) */
@@ -178,8 +182,8 @@ function headHtml() {
   const phone = layout === "phone";
   if (isEdit()) return '<div class="w-ah"><button type="button" class="w-alink" data-close>' + t("Cancel") + '</button><b class="w-atitle" id="add-htitle"></b>' +
     '<button class="w-alink w-asave" type="submit" id="add-go">' + t("Save") + "</button></div>" + '<div class="w-atype">' + typeSeg() + "</div>";
-  if (phone) return '<div class="w-ah"><button type="button" class="w-alink" data-close>' + t("Cancel") + "</button>" + typeSeg() + "</div>";
-  return '<div class="w-ah">' + typeSeg() + '<button type="button" class="w-x w-addx" data-close aria-label="' + esc(t("Close")) + '">' + icon("x") + "</button></div>";
+  if (phone) return '<div class="w-ah"><button type="button" class="w-alink" data-close>' + t("Cancel") + "</button>" + typeSeg(canTransfer()) + "</div>";
+  return '<div class="w-ah">' + typeSeg(canTransfer()) + '<button type="button" class="w-x w-addx" data-close aria-label="' + esc(t("Close")) + '">' + icon("x") + "</button></div>";
 }
 function sheetHtml() {
   const phone = layout === "phone", edit = isEdit(), dateSeg = !phone && !edit;
@@ -213,6 +217,7 @@ function sheetHtml() {
     '<div class="w-gl w-ag" id="add-g2">' +
       dateRow +
       '<div class="w-dcal w-acal" id="add-cal" hidden role="group" aria-labelledby="lbl-date"></div>' +
+      pickRow("add-acctrow", "add-acctsel", "lbl-acct", t("Account"), true) +
       '<button type="button" class="w-gr" id="add-reprow" data-step="repeat"><span class="k">' + t("Repeat") + '</span><span class="v" id="add-repv"></span>' + chev(dateSeg) + "</button>" +
       '<div class="w-gr" id="add-tagrow"><label class="k" id="lbl-tags" for="add-tag">' + t("Tags") + '</label><span class="v w-atags" role="group" aria-labelledby="lbl-tags"><span id="add-tags" class="w-contents"></span>' +
         '<input id="add-tag" list="add-taglist" autocomplete="off" aria-label="' + esc(t("Add a tag")) + '"><datalist id="add-taglist"></datalist></span></div>' +
@@ -308,6 +313,11 @@ function render() {
   show("add-tagrow", extra);
   show("add-noterow", extra);
 
+  // account: when there is one in use (or this one has an account that is not any more)
+  const acctOn = A.enabled() && (A.active().length > 0 || !!ad.acct);
+  show("add-acctrow", acctOn);
+  if (acctOn) renderAcct();
+
   renderRepeat();
 
   // errors, under the field they belong to
@@ -344,6 +354,19 @@ function render() {
   if (phone) renderPhone(a);
   renderPages();
   syncPicks(form());
+}
+
+/* Account: No account, then the accounts in use (and this entry's own, if it was archived since) */
+function renderAcct() {
+  const sel = $("add-acctsel");
+  if (!sel) return;
+  const list = A.active().slice(), own = A.account(ad.acct);
+  if (own && !list.includes(own)) list.push(own);
+  const opts = '<option value="">' + esc(t("No account")) + "</option>" + list.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
+    // An account this device does not know: kept, and shown as such
+    (ad.acct && !own ? '<option value="' + esc(ad.acct) + '">' + esc(t("Another account")) + "</option>" : "");
+  if (built.acct !== opts) { sel.innerHTML = opts; built.acct = opts; }
+  sel.value = ad.acct;
 }
 
 /* The amount field is as wide as what is typed, so the currency sign sits next to it */
@@ -657,6 +680,8 @@ function applyMemory() {
   if (!x) return;
   if (!ad.touched.cat && ad.type === "expense" && !ad.split && x.c) ad.cat = x.c;
   if (!ad.tags.length) ad.tags = x.tags.slice();
+  // The account it was last paid from or into, if it is still in use; else whatever was already chosen
+  if (!ad.touched.acct && A.lastFor(x.n)) ad.acct = A.lastFor(x.n);
 }
 function pickPayee(x, keepAmount) {
   ad.name = x.n;
@@ -665,6 +690,7 @@ function pickPayee(x, keepAmount) {
   if (!amount() && !keepAmount) ad.amt = inAmount(x.avg);
   ad.tags = x.tags.slice();
   ad.touched.cat = 1;
+  if (!ad.touched.acct && A.lastFor(x.n)) ad.acct = A.lastFor(x.n);
 }
 function pickSugg(i) {
   const x = ad.sugg[i];
@@ -764,7 +790,9 @@ function fillTx(tx) {
   ad.date = normDate(tx.d);
   ad.tags = tx.tags.slice();
   ad.note = tx.note || "";
-  ad.touched = { cat: 1, who: 1 };
+  // Kept as it is even when this device does not know the account (added on another device a moment ago)
+  ad.acct = first.acct || "";
+  ad.touched = { cat: 1, who: 1, acct: 1 };
 }
 function fillRule(r) {
   reset(r.type);
@@ -785,7 +813,8 @@ function fillRule(r) {
   ad.end = r.endDate ? "until" : "never";
   ad.until = r.endDate || "";
   ad.about = !!r.varies;
-  ad.touched = { cat: 1, who: 1 };
+  ad.acct = r.acct || "";
+  ad.touched = { cat: 1, who: 1, acct: 1 };
 }
 function fill(o) {
   if (o.rule) return fillRule(o.rule);
@@ -797,6 +826,7 @@ function fill(o) {
   if (o.name) ad.name = String(o.name);
   if (o.amount) ad.amt = typeof o.amount === "number" ? inAmount(o.amount) : String(o.amount);
   if (o.category && ad.type === "expense") { ad.cat = o.category; ad.touched.cat = 1; }
+  if (o.account !== undefined && (!o.account || A.active().some((a) => a.id === o.account))) { ad.acct = o.account || ""; ad.touched.acct = 1; }
   if (o.freq && ["daily", "weekly", "monthly", "yearly"].includes(o.freq)) {
     const every = clampInt(o.every, 1, 99, 1);
     ad.fq = fqOf(o.freq, every);
@@ -806,7 +836,7 @@ function fill(o) {
 }
 function build() {
   layout = isPhone() ? "phone" : "desk";
-  built = { split: "", parts: "", sm: "", by: "" };
+  built = { split: "", parts: "", sm: "", by: "", acct: "" };
   $("add-modal").innerHTML = '<form class="w-sheet w-add' + (layout === "phone" ? " w-addp" : "") + '" id="add-form" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="add-title" autocomplete="off" novalidate>' +
     sheetHtml() + "</form>";
 }
@@ -849,7 +879,7 @@ function closeNow() {
   if (back && document.activeElement !== back) setTimeout(focusBack);
 }
 function snapshot() {
-  return JSON.stringify([ad.type, ad.amt.trim(), ad.name.trim(), ad.cat, ad.who, ad.sm, ad.pct, ad.custCents, ad.cust, ad.by, dateOf(), ad.tags, ad.tagDraft.trim(), ad.note.trim(),
+  return JSON.stringify([ad.type, ad.amt.trim(), ad.name.trim(), ad.cat, ad.who, ad.acct, ad.sm, ad.pct, ad.custCents, ad.cust, ad.by, dateOf(), ad.tags, ad.tagDraft.trim(), ad.note.trim(),
     ad.rep, ad.rep ? [ad.fq, ad.every, ad.unit, ad.end, ad.until, ad.count] : 0, ad.split, ad.split ? ad.parts.map((p) => [p.c, p.amt]) : 0]);
 }
 function discard(then) {
@@ -879,6 +909,8 @@ function body(euros, category) {
     name: ad.name.trim(), category, tags: allTagsChosen().map((g) => g.replace(/^#/, "")), amount: (c / 100).toFixed(2),
     type: ad.type, date: dateOf(), person_id: sh ? null : Number(ad.who), shares: sh ? sharesFor(c) : null,
     paid_by: sh && ad.type === "expense" ? Number(payer()) : null, note: ad.note.trim(),
+    // Not sent at all for an encrypted household, which keeps no accounts
+    ...(A.enabled() ? { account_id: ad.acct || null } : {}),
   };
 }
 function partBodies() {
@@ -891,7 +923,7 @@ function ruleBody() {
   return Object.assign(b, { startDate: r.start, endDate: r.endDate || null, frequency: r.freq, interval: r.every, about: !!ad.about });
 }
 function ruleOf(raw) {
-  const k = ["name", "category", "tags", "amount", "type", "startDate", "endDate", "frequency", "interval", "person_id", "shares", "paid_by", "note", "about"];
+  const k = ["name", "category", "tags", "amount", "type", "startDate", "endDate", "frequency", "interval", "person_id", "shares", "paid_by", "note", "about", "account_id"];
   return Object.fromEntries(k.map((x) => [x, raw[x] === undefined ? null : raw[x]]));
 }
 async function fullRows(list) {
@@ -1085,10 +1117,12 @@ async function commit(another) {
   }
   ad.busy = false;
   if (!done) { render(); return; }
+  // The next new entry starts from the account used now
+  if (A.enabled() && !isEdit()) A.rememberHere(ad.acct);
   refresh({ tx: true, rules: ad.mode === "rule" || ad.rep });
   if (!done.quiet || another) toast(done.msg, done.undo || undefined);
   if (another) {
-    const keep = { type: ad.type, who: ad.who, sm: ad.sm, pct: ad.pct, cust: ad.cust, by: ad.by, date: ad.date };
+    const keep = { type: ad.type, who: ad.who, sm: ad.sm, pct: ad.pct, cust: ad.cust, by: ad.by, date: ad.date, acct: ad.acct };
     cache.payees = C.payeeIndex();
     reset(keep.type);
     Object.assign(ad, keep);
@@ -1154,7 +1188,15 @@ function addTag() {
   if (g && !ad.tags.includes(g)) ad.tags.push(g);
   render();
 }
+/* Transfer: the transfer sheet takes over, with what was typed */
+async function startTransfer() {
+  const day = dateOf();
+  const o = { amount: amount() || "", date: day > TODAY ? TODAY : day, note: ad.note.trim() || ad.name.trim(), from: ad.acct || undefined };
+  closeNow();
+  (await import("./transfer.js")).openTransfer(o);
+}
 function setType(type) {
+  if (type === "transfer") return startTransfer();
   if (ad.type === type) return;
   ad.type = type;
   ad.cat = type === "income" ? C.incomeCategory() : ad.edit && ad.edit.type === "expense" ? ad.edit.c : null;
@@ -1287,6 +1329,7 @@ function onChange(ev) {
   const n = ev.target, id = n.id;
   if (id === "add-unit") { ad.unit = n.value; render(); return; }
   if (id === "add-bysel") { ad.by = n.value; ad.custCents = null; render(); return; }
+  if (id === "add-acctsel") { ad.acct = n.value; ad.touched.acct = 1; render(); return; }
   if (id === "add-smsel") { setSm(n.value); return; }
   if (id === "add-endsel") {
     ad.end = n.value;

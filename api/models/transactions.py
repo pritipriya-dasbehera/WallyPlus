@@ -22,6 +22,8 @@ class TransactionBase(SQLModel):
     # Who paid a shared cost, to work out who owes whom
     paid_by: int | None = Field(default=None)
     note: str = Field(default="")
+    # The account it was paid from or into. None: no account (an id of accounts.Account)
+    account_id: str | None = Field(default=None, index=True)
 
     @model_validator(mode='after')
     def check_model(self):
@@ -69,6 +71,7 @@ class TransactionUpdate(SQLModel):
     shares: dict[str, int] | None = None
     paid_by: int | None = None
     note: str | None = None
+    account_id: str | None = None
 
 class TransactionPublic(SQLModel):
     id: UUID
@@ -83,6 +86,7 @@ class TransactionPublic(SQLModel):
     shares: dict[str, int] | None
     paid_by: int | None
     note: str
+    account_id: str | None
     created_by: int | None
     created_date: dt
     import_ref: str | None
@@ -96,3 +100,6 @@ class BulkAction(SQLModel):
     person_id: int | None = None
     # Set person_id even when it is None (shared)
     set_person: bool = False
+    # Set account_id even when it is None (no account)
+    account_id: str | None = None
+    set_account: bool = False
