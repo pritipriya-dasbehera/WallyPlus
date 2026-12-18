@@ -3,6 +3,7 @@
 
    A balance is the one Wally was told, as it was at the end of a day, plus what came in and went out after it:
    income, less spending, plus transfers in, less transfers out. Entries on or before that day are already in it.
+   An expense shared with friends takes what was paid (paidc: the own share and the friends' parts) out of its account.
    Everything is worked out in whole cents, so nothing drifts.
    Accounts are not kept for an encrypted household: enabled() is false there, and nothing is asked of the server. */
 import { state, t, GET, TODAY, toCents, vaultOn, addD } from "./core.js";
@@ -26,7 +27,7 @@ const cents = (v) => toCents(Number(v));
 export function balance(a, day) {
   day = day || TODAY;
   let c = cents(a.balance);
-  for (const x of state.tx) if (x.acct === a.id && x.d > a.balance_date && x.d <= day) c += x.type === "income" ? x.ac : -x.ac;
+  for (const x of state.tx) if (x.acct === a.id && x.d > a.balance_date && x.d <= day) c += x.type === "income" ? x.paidc : -x.paidc;
   for (const m of state.transfers) {
     if (m.date <= a.balance_date || m.date > day) continue;
     if (m.to_account === a.id) c += cents(m.amount);
@@ -42,7 +43,7 @@ export function total() { return active().reduce((s, a) => s + balance(a), 0); }
 const stamp = (s) => String(s || "").replace("T", " ").slice(0, 19);
 export function history(a) {
   const list = [];
-  for (const x of state.tx) if (x.acct === a.id) list.push({ kind: "tx", id: x.id, d: x.d, ca: stamp(x.ca), cents: x.type === "income" ? x.ac : -x.ac, x });
+  for (const x of state.tx) if (x.acct === a.id) list.push({ kind: "tx", id: x.id, d: x.d, ca: stamp(x.ca), cents: x.type === "income" ? x.paidc : -x.paidc, x });
   for (const m of state.transfers) {
     if (m.to_account !== a.id && m.from_account !== a.id) continue;
     list.push({ kind: "transfer", id: m.id, d: m.date, ca: stamp(m.created_date), cents: m.to_account === a.id ? cents(m.amount) : -cents(m.amount), m });
@@ -64,7 +65,7 @@ export function history(a) {
    balance date join it. The account that goes keeps nothing: its own starting balance is not moved. */
 export function moveEffect(from, to) {
   let c = 0;
-  for (const x of state.tx) if (x.acct === from.id && x.d > to.balance_date && x.d <= TODAY) c += x.type === "income" ? x.ac : -x.ac;
+  for (const x of state.tx) if (x.acct === from.id && x.d > to.balance_date && x.d <= TODAY) c += x.type === "income" ? x.paidc : -x.paidc;
   for (const m of state.transfers) {
     if (m.date <= to.balance_date || m.date > TODAY) continue;
     if (m.to_account === from.id) c += cents(m.amount);
@@ -114,9 +115,14 @@ export const dayAfter = (d) => addD(d, 1);
    Spending goes from the account to the payee; income comes from the payee to the account. */
 export function fromTo(x) {
   const who = x.n || x.c, acct = name(x.acct);
+  // A friend who paid for the user is where an expense comes from
+  if (x.pf) return { from: friendName(x.pf), to: who };
   return x.type === "income" ? { from: who, to: acct } : { from: acct, to: who };
 }
-export function transferSides(m) { return { from: name(m.from_account), to: name(m.to_account) }; }
+const friendName = (id) => { const f = state.friends.find((x) => x.id === id); return f ? f.name : t("A friend"); };
+export function transferSides(m) {
+  return { from: m.from_friend ? friendName(m.from_friend) : name(m.from_account), to: m.to_friend ? friendName(m.to_friend) : name(m.to_account) };
+}
 
 /* ---------- what is chosen for a new entry ---------- */
 const LAST = "wally.account";

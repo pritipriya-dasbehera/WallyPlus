@@ -405,7 +405,7 @@ function move(dir) {
 function edit(x) { if (x) openAdd({ tx: x }); }
 function duplicate(x) {
   if (!x) return;
-  openAdd({ date: TODAY, name: x.n, amount: x.a, category: x.c, person: x.p, account: x.acct || "", type: x.type, tags: x.tags.slice(), note: x.note, shares: x.shc, by: x.by, duplicateOf: x.id });
+  openAdd({ date: TODAY, name: x.n, amount: x.paidc / 100, fsh: x.fsh, pf: x.pf, category: x.c, person: x.p, account: x.acct || "", type: x.type, tags: x.tags.slice(), note: x.note, shares: x.shc, by: x.by, duplicateOf: x.id });
 }
 function remove(x) {
   if (!x) return;
@@ -431,7 +431,7 @@ function onClick(ev) {
       case "qx": setQ(""); render(); $("tx-q").focus(); return;
       case "cancel": setQ(""); $("tx-q").blur(); return render();
       case "rclear": clearRecent(); searchState(); $("tx-q").focus(); return;
-      case "clear": setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.acct = null; S.day = null; setWho(null); return render();
+      case "clear": setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.fr = false; S.acct = null; S.day = null; setWho(null); return render();
       case "dayx": S.day = null; return render();
       case "add": return openAdd();
       case "close": return closePanel();
@@ -464,7 +464,7 @@ function onClick(ev) {
   const sib = tgt.closest("[data-sib]");
   if (sib) {
     const y = state.tx.find((z) => z.id === sib.dataset.sib);
-    if (y && !cur.list.some((z) => z.id === y.id)) { S.mode = "month"; S.ym = ym(y.d); S.day = null; S.searchAll = false; setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.acct = null; S.sel = y.id; render(); }
+    if (y && !cur.list.some((z) => z.id === y.id)) { S.mode = "month"; S.ym = ym(y.d); S.day = null; S.searchAll = false; setQ(""); S.cats = new Set(); S.type = "all"; S.shared = false; S.fr = false; S.acct = null; S.sel = y.id; render(); }
     if (y) select(y.id, { open: S.open });
     return;
   }

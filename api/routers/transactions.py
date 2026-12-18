@@ -15,8 +15,9 @@ from ..models.money import ImportRule
 from ..models.accounts import Account
 from ..models.details import Reference
 from ..services import entries
+from ..services import friends as friend_service
 from ..services.ledger import resolve_owner, clean_tags, clean_account, ensure_category, ensure_tags, people_ids
-from ..util import today as household_today, to_cents
+from ..util import today as household_today, to_cents, from_cents
 from .auth import Actor, check_login, flag
 
 router = APIRouter(tags=["Transactions"], dependencies=[Depends(check_login)])
@@ -36,7 +37,7 @@ def _between(db: Session, first_day: date, end_exclusive: date):
     return db.exec(stmt).all()
 
 def prepare(db: Session, data: dict, actor: Actor, ids: list[int] | None = None) -> dict:
-    """Clean and complete a transaction before saving: tags, category, owner and shares."""
+    """Clean and complete a transaction before saving: tags, category, owner, shares and friends."""
     data["tags"] = clean_tags(data.get("tags"))
     data["category"] = (data.get("category") or "").strip()
     entries.check_note(data.get("note"))
@@ -44,9 +45,15 @@ def prepare(db: Session, data: dict, actor: Actor, ids: list[int] | None = None)
         raise HTTPException(status_code=400, detail="Pick a category.")
     data = resolve_owner(db, data, actor.person_id, ids)
     data = clean_account(db, data)
+    data = friend_service.clean_fields(db, data)
     ensure_category(db, data["category"])
     ensure_tags(db, data["tags"])
     return data
+
+def no_friends_for_keys(actor: Actor, data: dict):
+    """An API key can't share a cost with friends or say a friend paid: friends are not reachable by keys"""
+    if actor.via == "key" and (data.get("friend_shares") or data.get("paid_by_friend")):
+        raise HTTPException(status_code=403, detail="An API key can't reach this.")
 
 @router.get("/transactions", response_model=list[TransactionPublic])
 def read_transactions(
@@ -59,7 +66,7 @@ def read_transactions(
 def _json(value):
     return json.loads(value) if isinstance(value, str) else value
 
-LEDGER_COLUMNS = ["id", "date", "name", "category", "cents", "type", "created", "person_id", "created_by", "shares", "paid_by", "tags", "recurring_id", "note", "group_id", "import_ref", "source", "account_id"]
+LEDGER_COLUMNS = ["id", "date", "name", "category", "cents", "type", "created", "person_id", "created_by", "shares", "paid_by", "tags", "recurring_id", "note", "group_id", "import_ref", "source", "account_id", "friend_shares", "paid_by_friend"]
 
 @router.get("/ledger")
 def read_ledger(
@@ -74,7 +81,7 @@ def read_ledger(
     to be quick on a Raspberry Pi with tens of thousands of transactions.
     """
     rows = db.connection().exec_driver_sql(
-        'SELECT id, date, name, category, amount, type, person_id, shares, paid_by, tags, "recurringID", note, created_by, group_id, import_ref, source, created_date, account_id '
+        'SELECT id, date, name, category, amount, type, person_id, shares, paid_by, tags, "recurringID", note, created_by, group_id, import_ref, source, created_date, account_id, friend_shares, paid_by_friend '
         'FROM "transaction" ORDER BY date DESC, created_date DESC'
     ).fetchall()
     out = []
@@ -85,6 +92,7 @@ def read_ledger(
             _json(r[7]) if r[7] and r[7] != "null" else None, r[8],
             _json(tags) if tags and tags != "[]" else None, r[10] or None, r[11] or None, r[13],
             r[14] or None, _json(r[15]) if r[15] and r[15] != "null" else None, r[17],
+            _json(r[18]) if r[18] and r[18] != "null" else None, r[19],
         ]
         while row[-1] is None:
             row.pop()
@@ -130,9 +138,11 @@ def search_transaction_names(
     payees: dict[str, dict] = {}
     for t in db.exec(stmt).all():
         key = t.name.lower()
-        p = payees.setdefault(key, {"name": t.name, "type": t.type, "count": 0, "total": Decimal(0), "cats": {}, "people": {}, "tags": {}, "last": t.date, "last_amount": t.amount})
+        # What was paid, not the household's share of it: the add sheet asks for the full amount
+        paid = from_cents(friend_service.paid_cents(t))
+        p = payees.setdefault(key, {"name": t.name, "type": t.type, "count": 0, "total": Decimal(0), "cats": {}, "people": {}, "tags": {}, "last": t.date, "last_amount": paid})
         p["count"] += 1
-        p["total"] += t.amount
+        p["total"] += paid
         p["cats"][t.category] = p["cats"].get(t.category, 0) + 1
         who = "shared" if t.person_id is None else str(t.person_id)
         p["people"][who] = p["people"].get(who, 0) + 1
@@ -281,12 +291,13 @@ def search_transactions(
             break
     return out
 
-@router.post("/transactions", response_model=TransactionPublic)
+@router.post("/transactions", response_model=TransactionPublic, dependencies=[Depends(friend_service.friend_lock)])
 def create_transaction(
     transaction: TransactionCreate,
     db: Annotated[Session, Depends(get_session)],
     actor: Actor = Depends(check_login),
 ):
+    no_friends_for_keys(actor, transaction.model_dump())
     data = prepare(db, transaction.model_dump(), actor)
     new_transaction = Transaction(**data, created_by=actor.person_id)
     db.add(new_transaction)
@@ -294,7 +305,7 @@ def create_transaction(
     db.refresh(new_transaction)
     return new_transaction
 
-@router.post("/transactions/group", response_model=list[TransactionPublic])
+@router.post("/transactions/group", response_model=list[TransactionPublic], dependencies=[Depends(friend_service.friend_lock)])
 def create_split_receipt(
     parts: list[TransactionCreate],
     db: Annotated[Session, Depends(get_session)],
@@ -307,6 +318,8 @@ def create_split_receipt(
     group_id = uuid4().hex
     rows = []
     for part in parts:
+        if part.friend_shares or part.paid_by_friend:
+            raise HTTPException(status_code=400, detail="A split receipt can’t be shared with friends.")
         data = prepare(db, part.model_dump(), actor, ids)
         data["group_id"] = group_id
         row = Transaction(**data, created_by=actor.person_id)
@@ -317,7 +330,7 @@ def create_split_receipt(
         db.refresh(row)
     return rows
 
-@router.put("/transactions/{transaction_id}", response_model=TransactionPublic)
+@router.put("/transactions/{transaction_id}", response_model=TransactionPublic, dependencies=[Depends(friend_service.friend_lock)])
 def update_transaction(
     transaction_id: UUID,
     transaction: TransactionUpdate,
@@ -328,19 +341,28 @@ def update_transaction(
     if not db_transaction:
         raise HTTPException(status_code=404, detail="This transaction does not exist")
     changes = transaction.model_dump(exclude_unset=True)
+    # Echoing the empty fields back is fine; setting one is not
+    no_friends_for_keys(actor, changes)
+    if actor.via == "key":
+        # A key that sends the empty fields back (a client that echoes the whole entry) changes nothing about them
+        changes.pop("friend_shares", None)
+        changes.pop("paid_by_friend", None)
     before = (db_transaction.category, db_transaction.person_id)
 
     merged = {
         "name": db_transaction.name, "category": db_transaction.category, "tags": db_transaction.tags,
         "amount": db_transaction.amount, "type": db_transaction.type, "date": db_transaction.date,
         "person_id": db_transaction.person_id, "shares": db_transaction.shares, "paid_by": db_transaction.paid_by,
-        "note": db_transaction.note, "account_id": db_transaction.account_id, **changes,
+        "note": db_transaction.note, "account_id": db_transaction.account_id, "friend_shares": db_transaction.friend_shares,
+        "paid_by_friend": db_transaction.paid_by_friend, "group_id": db_transaction.group_id, **changes,
     }
     # A new amount or a new owner makes the old shares meaningless unless new ones came with it
     if ("amount" in changes or "person_id" in changes) and "shares" not in changes:
         merged["shares"] = None
-    if merged["amount"] is None or Decimal(str(merged["amount"])) <= 0:
+    if merged["amount"] is None or Decimal(str(merged["amount"])) < 0:
         raise HTTPException(status_code=400, detail="Enter an amount.")
+    if db_transaction.recurringID and (merged.get("friend_shares") or merged.get("paid_by_friend")):
+        raise HTTPException(status_code=400, detail="A charge made by a repeating rule can’t be shared with friends.")
     merged = prepare(db, merged, actor)
     db_transaction.sqlmodel_update(merged)
 
@@ -349,6 +371,9 @@ def update_transaction(
         learn_rule(db, db_transaction)
 
     db.add(db_transaction)
+    # A new amount, kind or friend may no longer fit the repayments linked to it: refused, with the links to change
+    db.flush()
+    friend_service.refuse_if_broken(db, tx_ids={db_transaction.id.hex})
     db.commit()
     db.refresh(db_transaction)
     return db_transaction
@@ -383,7 +408,7 @@ def delete_transaction(
     db.commit()
     return {"ok": True}
 
-@router.post("/transactions/bulk")
+@router.post("/transactions/bulk", dependencies=[Depends(friend_service.friend_lock)])
 def bulk_transactions(
     body: BulkAction,
     db: Annotated[Session, Depends(get_session)],
@@ -404,41 +429,54 @@ def bulk_transactions(
             "type": t.type, "date": t.date, "person_id": body.person_id if body.set_person else t.person_id,
             "shares": t.shares if not body.set_person else None, "paid_by": t.paid_by, "note": t.note,
             "account_id": body.account_id if body.set_account else t.account_id,
+            "friend_shares": t.friend_shares, "paid_by_friend": t.paid_by_friend, "group_id": t.group_id,
         }
         t.sqlmodel_update(prepare(db, data, actor, ids))
         db.add(t)
     db.commit()
     return {"ok": True, "count": len(rows)}
 
-@router.post("/transactions/restore", response_model=list[TransactionPublic])
+@router.post("/transactions/restore", response_model=list[TransactionPublic], dependencies=[Depends(friend_service.friend_lock)])
 def restore_transactions(
     transactions: list[TransactionRestore],
     db: Annotated[Session, Depends(get_session)],
     actor: Actor = Depends(check_login),
 ):
     """Undo a delete: put transactions back exactly as they were, with their ids."""
+    rows = restore_rows(db, transactions, actor)
+    db.commit()
+    for row in rows:
+        db.refresh(row)
+    return rows
+
+def restore_rows(db: Session, transactions: list[TransactionRestore], actor: Actor) -> list[Transaction]:
+    """Put deleted transactions back (not yet committed). A friend that is gone is refused rather than losing what they owed;
+    links to repayments that no longer fit the restored expense are dropped (they change no balance)."""
     ids = people_ids(db)
     rows = []
     for t in transactions:
         if db.get(Transaction, t.id):
             continue
         data = t.model_dump()
+        no_friends_for_keys(actor, data)
+        if data.get("recurringID") and (data.get("friend_shares") or data.get("paid_by_friend")):
+            raise HTTPException(status_code=400, detail="A charge made by a repeating rule can’t be shared with friends.")
         if data.get("created_date") is None:
             data.pop("created_date", None)
         # The account may be gone by now (deleted and its entries moved): it comes back with none
         if data.get("account_id") and not db.get(Account, data["account_id"]):
             data["account_id"] = None
-        owner = prepare(db, {k: data[k] for k in ("name", "category", "tags", "amount", "type", "date", "person_id", "shares", "paid_by", "note", "account_id")}, actor, ids)
+        owner = prepare(db, {k: data[k] for k in ("name", "category", "tags", "amount", "type", "date", "person_id", "shares", "paid_by", "note", "account_id", "friend_shares", "paid_by_friend")}, actor, ids)
         data.update(owner)
         row = Transaction(**data)
         db.add(row)
         rows.append(row)
-    db.commit()
-    for row in rows:
-        db.refresh(row)
+    if rows:
+        db.flush()
+        friend_service.trim_after_restore(db, tx_ids={r.id.hex for r in rows})
     return rows
 
-@router.post("/transactions/import")
+@router.post("/transactions/import", dependencies=[Depends(friend_service.friend_lock)])
 def import_transactions(
     transactions: list[TransactionCreate],
     db: Annotated[Session, Depends(get_session)],
@@ -449,6 +487,7 @@ def import_transactions(
         raise HTTPException(status_code=400, detail="No transactions to import")
     ids = people_ids(db)
     for transaction in transactions:
+        no_friends_for_keys(actor, transaction.model_dump())
         db.add(Transaction(**prepare(db, transaction.model_dump(), actor, ids), created_by=actor.person_id))
     db.commit()
     return {"ok": True, "count": len(transactions)}

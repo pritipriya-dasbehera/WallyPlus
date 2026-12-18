@@ -55,7 +55,7 @@ export function searchText(kind, id) {
 
 /* ---------- one entry, in either table, as the link search needs it ---------- */
 const asTransfer = (m) => { const s = A.transferSides(m); return { kind: "transfer", id: m.id, title: s.from + " → " + s.to, date: m.date, cents: toCents(Number(m.amount)), sub: m.note || "", note: m.note || "", transfer: m }; };
-const asTx = (x) => ({ kind: "transaction", id: nid(x.id), title: x.n || x.c, date: x.d, cents: x.ac, sub: x.c, note: x.note || "", x });
+const asTx = (x) => ({ kind: "transaction", id: nid(x.id), title: x.n || x.c, date: x.d, cents: x.paidc, sub: x.c, note: x.note || "", x });
 /* Where each entry is, by id: one pass over the ledger, then a lookup. It is checked on every use, so an entry
    that was replaced or moved is found again rather than read stale. */
 let txAt = null, txOf = null, txN = -1, tfAt = null, tfOf = null, tfN = -1;

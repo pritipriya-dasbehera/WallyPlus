@@ -128,7 +128,7 @@ export function initToast() {
     $("toast").classList.remove("on");
     $("toast-undo").hidden = true;
     const fn = undoFn; undoFn = null;
-    if (fn) { try { await fn(); toast(t("Undone")); } catch (e) { errorToast(e); } }
+    if (fn) { try { const said = await fn(); toast(typeof said === "string" && said ? said : t("Undone")); } catch (e) { errorToast(e); } }
   });
 }
 

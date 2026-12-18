@@ -257,6 +257,9 @@ def sweep(db: Session, today: date | None = None) -> dict:
             remove_files(row.id)
             db.delete(row)
             gone["attachments"] += 1
+    # What repayments were for (friends): the same 30 days, not counted among the details above
+    from .friends import sweep_settlements
+    sweep_settlements(db, today, limit, live)
     db.commit()
     return gone
 

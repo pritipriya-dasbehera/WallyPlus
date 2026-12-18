@@ -407,8 +407,9 @@ def test_turning_signin_on_and_off(couple):
 # ---------- settle up is gone ----------
 def test_settle_up_is_gone(couple):
     client, alex, ana = couple
-    assert client.get("/settlements").status_code == 404
-    assert "settlement" not in sqlmodel.SQLModel.metadata.tables
+    # Wally 1's settle up (a ledger of who paid what inside the household) is gone. Stage 3 brings /settlements back with a
+    # different meaning: which expense a friend's repayment was for (tests/test_friends.py).
+    assert client.get("/settle").status_code == 404 and client.get("/balances").status_code == 404
 
 # ---------- summary and search ----------
 def test_monthly_summary_counts_shares(couple):

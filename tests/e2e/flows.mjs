@@ -33,7 +33,7 @@ async function open(width, height) {
   for (const [path, file] of [["/", "pages/dashboard.js"], ["/transactions", "pages/transactions.js"], ["/recurring", "pages/recurring.js"], ["/budget", "pages/budget.js"], ["/settings/people", "pages/settings.js"], ["/review", "pages/review.js"]]) {
     await page.goto(BASE + path, { waitUntil: "networkidle" });
     const listed = await page.$$eval('link[rel="modulepreload"]', (ls) => ls.map((l) => new URL(l.href).pathname.slice(4)).sort());
-    const real = [...closure(file), "ui.js", "shell.js", "core.js", "accounts.js"].filter((f, i, a) => a.indexOf(f) === i).sort();
+    const real = [...closure(file), "ui.js", "shell.js", "core.js", "accounts.js", "friends.js"].filter((f, i, a) => a.indexOf(f) === i).sort();
     ok(JSON.stringify(listed) === JSON.stringify(real), path + " preloads exactly what it imports " + (JSON.stringify(listed) === JSON.stringify(real) ? "" : JSON.stringify({ listed, real })));
   }
 

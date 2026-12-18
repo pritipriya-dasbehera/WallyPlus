@@ -99,7 +99,7 @@ class Transfer(SQLModel, table=True):
     # Each side is one account or one friend. Nullable now: SQLite cannot drop NOT NULL later.
     from_account: str | None = Field(default=None, index=True)
     to_account: str | None = Field(default=None, index=True)
-    # Unused until friends arrive (stage 3)
+    # A friend on one side (a repayment, or a loan); the other side is then an account, or none
     from_friend: str | None = Field(default=None, index=True)
     to_friend: str | None = Field(default=None, index=True)
     note: str = Field(default="")
@@ -113,18 +113,40 @@ def _amount(value) -> Decimal:
         raise ValueError("amount is too large")
     return from_cents(to_cents(value))
 
+def sides_problem(data) -> str | None:
+    """What is wrong with the two sides of a transfer, if anything. Between accounts, both are accounts. With a friend
+    (a repayment or a loan), the friend is on one side and the other is an account, or none for a household that keeps no accounts."""
+    get = data.get if isinstance(data, dict) else lambda k: getattr(data, k)
+    fa, ta, ff, tf = get("from_account"), get("to_account"), get("from_friend"), get("to_friend")
+    if (fa and ff) or (ta and tf):
+        return "Each side of a transfer is an account or a friend, not both."
+    if ff and tf:
+        return "A transfer has one friend, not two."
+    if not (ff or tf):
+        return None if fa and ta else "A transfer goes from one account to another."
+    return None
+
 class TransferCreate(SQLModel):
     date: d
     amount: Decimal
-    # This stage takes accounts only; the API will take friends once they exist
-    from_account: str
-    to_account: str
+    # Each side is an account or a friend (a transfer has at most one friend; the other side may then have no account)
+    from_account: str | None = None
+    to_account: str | None = None
+    from_friend: str | None = None
+    to_friend: str | None = None
     note: str = ""
 
     @model_validator(mode="after")
     def check_model(self):
         self.amount = _amount(self.amount)
         self.note = self.note.strip()
+        # An empty id is no id
+        for field in ("from_account", "to_account", "from_friend", "to_friend"):
+            if getattr(self, field) == "":
+                setattr(self, field, None)
+        problem = sides_problem(self)
+        if problem:
+            raise ValueError(problem)
         return self
 
 class TransferUpdate(SQLModel):
@@ -132,13 +154,16 @@ class TransferUpdate(SQLModel):
     amount: Decimal | None = None
     from_account: str | None = None
     to_account: str | None = None
+    from_friend: str | None = None
+    to_friend: str | None = None
     note: str | None = None
 
     @model_validator(mode="after")
     def check_model(self):
         if self.amount is not None:
             self.amount = _amount(self.amount)
-        for field in ("date", "amount", "from_account", "to_account", "note"):
+        # The sides may be set to null (an account swapped for a friend); the rest may not
+        for field in ("date", "amount", "note"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be empty")
         return self

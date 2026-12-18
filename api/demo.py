@@ -19,6 +19,7 @@ from .models.recurring_transactions import RecurringTransaction
 from .models.money import ImportRule
 from .models.budget import Budget
 from .models.accounts import Account, Transfer
+from .models.friends import Friend, Settlement
 from .models.details import Attachment, EntryLink, Reference
 from .models.transactions import Transaction as Tx
 from .models.tags import Tag
@@ -82,6 +83,33 @@ def _demo_details(db: Session, rng, today: date):
         if mime == "image/png":
             path.with_name(path.name + ".thumb").write_bytes(_DEMO_THUMB)
         db.add(row)
+    db.commit()
+
+def _demo_friends(db: Session, today: date, account_id, person_id):
+    """Three invented friends: a dinner shared four ways (one repaid in full, one in part, one still open), a trip they
+    paid for, and a loan. Only the user's own share is the transaction amount."""
+    mia, leo, zoe = (Friend(name=n, color=c) for n, c in [("Mia", 2), ("Leo", 5), ("Zoe", 8)])
+    for friend in (mia, leo, zoe):
+        db.add(friend)
+    db.flush()
+    # In this month, so the finished months (and the reports made from them) are as they were
+    day = max(today - timedelta(days=2), today.replace(day=1))
+    dinner = Transaction(name="Birthday dinner", category="Food", amount=Decimal("30.00"), type="expense", date=day, person_id=person_id,
+                         friend_shares={mia.id: 3000, leo.id: 3000, zoe.id: 3000}, account_id=account_id, created_by=person_id)
+    taxi = Transaction(name="Taxi home, paid by Leo", category="Travel", amount=Decimal("8.50"), type="expense", date=day, person_id=person_id,
+                       paid_by_friend=leo.id, created_by=person_id)
+    db.add(dinner)
+    db.add(taxi)
+    db.flush()
+    full = Transfer(date=day, amount=Decimal("30.00"), from_friend=mia.id, to_account=account_id, note="Dinner")
+    part = Transfer(date=day, amount=Decimal("12.00"), from_friend=leo.id, to_account=account_id, note="Part of dinner")
+    loan = Transfer(date=day, amount=Decimal("8.50"), from_account=account_id, to_friend=leo.id, note="Taxi")
+    for row in (full, part, loan):
+        db.add(row)
+    db.flush()
+    db.add(Settlement(transfer_id=full.id, transaction_id=dinner.id.hex, friend_id=mia.id, cents=3000))
+    db.add(Settlement(transfer_id=part.id, transaction_id=dinner.id.hex, friend_id=leo.id, cents=1200))
+    db.add(Settlement(transfer_id=loan.id, transaction_id=taxi.id.hex, friend_id=leo.id, cents=850))
     db.commit()
 
 def generate_demo():
@@ -254,5 +282,6 @@ def generate_demo():
             month = (month + relativedelta(months=1)).replace(day=1)
         db.commit()
         _demo_details(db, rng, today)
+        _demo_friends(db, today, bank.id, A)
 
     print(f"✅ Demo database created in {db_path.resolve()}.")

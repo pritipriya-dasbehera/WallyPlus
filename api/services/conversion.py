@@ -127,13 +127,19 @@ def paused_detail() -> dict | None:
     return {"by": c["by_name"], "direction": c["direction"]}
 
 # ---------- what encryption can't carry yet ----------
+def friend_links(db: Session) -> list:
+    """Settlements whose repayment and expense both exist"""
+    from .friends import in_force
+    return in_force(db)
+
 def encryption_blockers(db: Session | None = None) -> list[str]:
     """Why encryption can't be turned on now, in plain words. Turning it on copies only the tables it knows
     and then deletes the old file, so anything kept elsewhere would be destroyed: any row in a newer table,
     and any newer column in use, is listed here. Each stage that adds data adds its reasons."""
-    from sqlalchemy import func
+    from sqlalchemy import func, or_
     from ..models.accounts import Account, Transfer
     from ..models.details import Attachment, EntryLink, Reference
+    from ..models.friends import Friend
     from ..models.recurring_transactions import RecurringTransaction
     from ..models.transactions import Transaction
     own = db is None
@@ -163,6 +169,21 @@ def encryption_blockers(db: Session | None = None) -> list[str]:
             out.append(f"{files} attached bill{'s' if files != 1 else ''} or photo{'s' if files != 1 else ''} would be lost")
         if links:
             out.append(f"{links} link{'s' if links != 1 else ''} between entries would be lost")
+        # Friends (2.6): the friends, what is shared with them or paid by them, repayments with them, and what those were for.
+        # Settlements of deleted entries wait for the clean-up and are not counted; the rest are.
+        friends = count(Friend)
+        # A JSON column holds an empty value as the text null, so it is read here, not asked of SQL
+        shared = sum(1 for fs, pf in db.exec(select(Transaction.friend_shares, Transaction.paid_by_friend)).all() if fs or pf)
+        loans = count(Transfer, or_(Transfer.from_friend.is_not(None), Transfer.to_friend.is_not(None)))
+        settled = len(friend_links(db))
+        if friends:
+            out.append(f"{friends} friend{'s' if friends != 1 else ''} would be lost")
+        if shared:
+            out.append(f"{shared} transaction{'s' if shared != 1 else ''} shared with friends or paid by a friend would lose that")
+        if loans:
+            out.append(f"{loans} repayment{'s' if loans != 1 else ''} or loan{'s' if loans != 1 else ''} with friends would be lost")
+        if settled:
+            out.append(f"{settled} link{'s' if settled != 1 else ''} between repayments and expenses would be lost")
         return out
     finally:
         if own:
@@ -174,7 +195,7 @@ def start(direction: str, person_id: int, person_name: str) -> dict:
     if direction == "on":
         reasons = encryption_blockers()
         if reasons:
-            raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts or entry details (references, attachments, links). Delete them first, or keep encryption off.")
+            raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts, friends or entry details (references, attachments, links). Delete them first, or keep encryption off.")
     check_expired()
     if current() or read_journal():
         raise HTTPException(status_code=409, detail="Wally is already being converted. Try again in a minute.")
@@ -195,7 +216,7 @@ def start(direction: str, person_id: int, person_name: str) -> dict:
         if direction == "on":
             reasons = encryption_blockers()
             if reasons:
-                raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts or entry details (references, attachments, links). Delete them first, or keep encryption off.")
+                raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts, friends or entry details (references, attachments, links). Delete them first, or keep encryption off.")
         _build_next(direction)
     except Exception:
         abort()

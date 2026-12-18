@@ -7,11 +7,14 @@ import { toast, errorToast, empty } from "../../ui.js";
 import { refresh } from "../../shell.js";
 import { group, gi, ico, linkBtn, loadScript, download, paint, segK as seg } from "./common.js";
 import * as A from "../../accounts.js";
+import * as FR from "../../friends.js";
 
 const PAPA = "/js/vendors/papaparse.min.js";
 const PAGE = 100;
 const V1 = ["name", "category", "tags", "amount", "type", "date"];
 const WALLY = ["date", "name", "category", "amount", "type", "tags", "person", "paid_by", "shares", "note"];
+/* Exported beside them, never imported: amount is the household's own share, so a shared cost comes back as that share only */
+const FRIEND_COLUMNS = ["paid", "friends", "paid_by_friend"];
 const FIELDS = () => [
   ["", t("Don’t import")], ["date", t("Date")], ["name", t("Name")], ["amount", t("Amount")], ["type", t("Type")], ["category", t("Category")],
   ["tags", t("Tags")], ["person", t("Whose")], ["paid_by", t("Paid by")], ["note", t("Note")],
@@ -129,6 +132,9 @@ function previewHtml() {
   const more = items.length > limit ? '<div class="w-gmore">' + linkBtn(t("Show {n} more", { n: num(Math.min(PAGE, items.length - limit)) }), ' data-act="more" data-k="more"') + "</div>" : "";
   const bad = prev.bad.length ? '<details class="w-imp-bad"><summary>' + tn(prev.bad.length, "{n} row can’t be read and is left out", "{n} rows can’t be read and are left out") + "</summary><ul>" +
     prev.bad.slice(0, 20).map((b) => "<li>" + t("Line {n}: {why}", { n: num(b.line), why: esc(b.why) }) + "</li>").join("") + "</ul></details>" : "";
+  // Columns a Wally export holds that an import leaves alone: the amount is the household's own share
+  const ignored = file.header.some((h) => FRIEND_COLUMNS.includes(h.toLowerCase()))
+    ? '<p class="w-hint">' + esc(t("The paid, friends and paid_by_friend columns are not imported. Each amount is your own share, so a shared cost comes in as that share only.")) + "</p>" : "";
   // Only the kinds this file has
   const filters = [["all", t("All") + " " + num(prev.items.length)], ["new", t("New") + " " + num(c.new)], ["matched", t("Already added") + " " + num(c.matched)], ["possible", t("Possible") + " " + num(c.possible)], ["skipped", t("Imported before") + " " + num(c.skipped)]]
     .filter(([k]) => k === "all" || c[k]);
@@ -139,7 +145,7 @@ function previewHtml() {
     '<span class="w-hint">' + t("Already added: the same amount within 3 days and a similar name, typed by hand. It is kept once, with the bank’s name as its source.") + "</span></div>" +
     '<div class="w-scroll"><table class="w-table w-imp-prev"><thead><tr><th scope="col">' + t("What happens") + '</th><th scope="col">' + t("Date") + '</th><th scope="col">' + t("Name") + '</th><th scope="col" class="w-imp-amt">' + t("Amount") + '</th><th scope="col">' + t("Category") + "</th>" +
     (people.length >= 2 ? '<th scope="col">' + t("Whose") + "</th>" : "") + (withAccount ? '<th scope="col">' + t("Account") + "</th>" : "") + "</tr></thead><tbody>" +
-    (rows.join("") || '<tr><td colspan="' + (5 + (people.length >= 2 ? 1 : 0) + (withAccount ? 1 : 0)) + '">' + empty("filter", t("No rows here"), "") + "</td></tr>") + "</tbody></table></div>" + more + "</div>" + bad + "</div>" +
+    (rows.join("") || '<tr><td colspan="' + (5 + (people.length >= 2 ? 1 : 0) + (withAccount ? 1 : 0)) + '">' + empty("filter", t("No rows here"), "") + "</td></tr>") + "</tbody></table></div>" + more + "</div>" + bad + ignored + "</div>" +
     '<div class="w-imp-foot" id="imp-foot"></div>';
 }
 /* Rows the file and the rules left without a category can all get one at once */
@@ -175,7 +181,7 @@ function done() {
 }
 function exportGroup() {
   return group(t("Export"), [
-    gi(ico("download"), t("Export everything"), t("CSV with date, name, category, amount, type, tags, person, paid by, shares, note and account. Imports back into Wally."),
+    gi(ico("download"), t("Export everything"), t("CSV with date, name, category, amount, type, tags, person, paid by, shares, note and account. Imports back into Wally. It is not a backup: a shared cost comes back as your share only, and friends and repayments are not in it."),
       '<button type="button" class="w-btn ghost" data-act="export" data-k="export"' + (state.tx.length ? "" : " disabled") + ">" + t("Export CSV") + "</button>"),
     // The nightly backup holds the database only: this one also holds every attached bill and photo
     gi(ico("database"), t("Full backup"), t("The database and every attached bill and photo, as one ZIP. To restore it, stop Wally, unzip it into the data folder and start Wally again."),
@@ -269,7 +275,11 @@ function buildRows() {
     if (!date) return bad.push({ line, why: t("the date “{v}” is not {format}", { v: at(r, "date"), format: DATE_FORMATS().find((x) => x[0] === dateFmt)[1] }) });
     const n = parseSigned(at(r, "amount"));
     if (n === null) return bad.push({ line, why: t("“{v}” is not an amount", { v: at(r, "amount") }) });
-    if (n === 0) return bad.push({ line, why: t("the amount is zero") });
+    if (n === 0) {
+      // A Wally export writes 0.00 for a cost friends carried in full: none of it is the household's
+      const paidAt = file.header.findIndex((h) => h.toLowerCase() === "paid");
+      return bad.push({ line, why: paidAt >= 0 && parseSigned(String(r[paidAt] == null ? "" : r[paidAt]).trim()) ? t("the amount is zero: friends paid it all, so none of it is your spending") : t("the amount is zero") });
+    }
     const typeRaw = at(r, "type");
     let type;
     if (INCOME.test(typeRaw)) type = "income";
@@ -342,8 +352,9 @@ async function exportAll() {
       tx.by ? pname(tx.by) : "",
       tx.shc ? Object.entries(tx.shc).map(([k, c]) => pname(k) + ":" + (c / 100).toFixed(2)).join(";") : "",
       tx.note || "",
-    ].concat(A.enabled() ? [tx.acct && A.account(tx.acct) ? A.name(tx.acct) : ""] : []));
-    const csv = window.Papa.unparse({ fields: A.enabled() ? WALLY.concat("account") : WALLY, data });
+    ].concat(A.enabled() ? [tx.acct && A.account(tx.acct) ? A.name(tx.acct) : ""] : [],
+      FR.enabled() && state.friends.length ? [(tx.paidc / 100).toFixed(2), tx.fsh ? Object.entries(tx.fsh).map(([k, c]) => FR.name(k) + ":" + (c / 100).toFixed(2)).join(";") : "", tx.pf ? FR.name(tx.pf) : ""] : []));
+    const csv = window.Papa.unparse({ fields: WALLY.concat(A.enabled() ? ["account"] : [], FR.enabled() && state.friends.length ? FRIEND_COLUMNS : []), data });
     const name = "wally-" + TODAY + ".csv";
     download(name, "﻿" + csv, "text/csv;charset=utf-8");
     toast(tn(list.length, "Exported {n} transaction as {file}", "Exported {n} transactions as {file}", { file: name }));

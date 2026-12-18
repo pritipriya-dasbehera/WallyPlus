@@ -170,8 +170,8 @@ def test_a_transfer_goes_between_two_known_accounts(client):
     assert client.post("/transfers", json={**base, "from_account": a["id"], "to_account": a["id"]}).status_code == 400
     assert client.post("/transfers", json={**base, "from_account": a["id"], "to_account": "nope"}).status_code == 400
     assert client.post("/transfers", json={**base, "from_account": "nope", "to_account": b["id"]}).status_code == 400
-    # Friends come with a later stage: not accepted yet
-    assert client.post("/transfers", json={**base, "from_friend": "x", "to_account": b["id"]}).status_code == 422
+    # Friends arrived in stage 3: a friend that does not exist is refused like an unknown account
+    assert client.post("/transfers", json={**base, "from_friend": "x", "to_account": b["id"]}).status_code == 400
     t = transfer(client, a, b)
     assert client.put(f"/transfers/{t['id']}", json={"to_account": a["id"]}).status_code == 400
     assert client.get("/transfers").json()[0]["from_account"] == a["id"]

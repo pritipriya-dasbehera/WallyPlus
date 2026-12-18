@@ -14,7 +14,7 @@ import {
   icon, tile, cat, cc, av, pname, person, couple, symbol, decSep, upsertTx, removeTx, toApi, fromRule, reloadRules, reloadLedger,
   LANG, fold,
 } from "./core.js";
-import { toast, openDialog, confirmDialog, trapFocus, hideTip, dialogOpen, holdPage } from "./ui.js";
+import { toast, openDialog, confirmDialog, trapFocus, hideTip, dialogOpen, holdPage, seg } from "./ui.js";
 import { refresh } from "./shell.js";
 import { describe, nextOf } from "./sched.js";
 import { afterAdding } from "./budget.js";
@@ -24,6 +24,7 @@ import { fqOf, formRule, nextText, notesHtml, lc1, shortLabel, clampInt, withYea
 import { isPhone, typeSeg, catBox, press, pickList, freqCells, KEYPAD, chev, pickRow, syncPicks, phoneAmount, repeatPage, catPage, splitPage } from "./add/phone.js";
 import { calHtml, calKey, monthStep } from "./add/datepick.js";
 import * as A from "./accounts.js";
+import * as FR from "./friends.js";
 import * as D from "./details.js";
 
 export { flushQueue } from "./add/queue.js";
@@ -33,7 +34,7 @@ let ad = blank("expense");
 let opener = null;          // where focus goes back to on close
 let layout = "";            // "desk" or "phone"
 let cache = { payees: [], cats: [], tags: [], incomeW: {} };
-let built = { split: "", parts: "", sm: "", by: "", acct: "" }; // which structure the share and part rows, and the two menus' options, were drawn for
+let built = { split: "", parts: "", sm: "", by: "", acct: "", fr: "", pf: "" }; // which structure the share and part rows, and the menus' options, were drawn for
 
 function me() { return state.me && person(state.me) ? state.me : state.people.length ? String(state.people[0].id) : null; }
 function keys() { return C.peopleKeys(); }
@@ -43,7 +44,7 @@ function blank(type) {
     by: null, date: "today", cal: null, calF: "", tags: [], tagDraft: "", note: "", files: [],
     rep: false, fq: "monthly", every: "3", unit: "weekly", end: "never", until: "", count: "12", about: false,
     split: false, parts: [], sugg: [], hl: 0, catQ: null, copts: [], chl: 0, touched: {}, edit: null, group: null, rule: null,
-    acct: "", step: "main", from: "", scroll: 0, busy: false, serr: "", amtTried: false, nameTried: false, snap: "", repeatOpen: false, more: false,
+    acct: "", fr: { on: false, ids: [], mode: "even", cust: {}, adding: false }, pf: "", step: "main", from: "", scroll: 0, busy: false, serr: "", amtTried: false, nameTried: false, snap: "", repeatOpen: false, more: false,
   };
 }
 function reset(type) {
@@ -107,7 +108,7 @@ function sharesFor(total) {
 }
 /* Start Custom from what the current mode gives, so nothing jumps */
 function seedCustom() {
-  const total = C.cents(amount()), ks = keys();
+  const total = ownC(), ks = keys();
   if (ks.length === 2) { ad.pct = pct2(); ad.custCents = null; return; }
   const sh = total ? sharesFor(total) : {};
   ad.cust = Object.fromEntries(ks.map((k) => [k, total ? inAmount((sh[k] || 0) / 100) : ""]));
@@ -121,6 +122,35 @@ function detectShares(shc, total, by) {
   if (ks.length === 2) { ad.custCents = shc[ks[0]] || 0; ad.custFor = total; ad.pct = total ? (ad.custCents / total) * 100 : 50; }
   else ad.cust = Object.fromEntries(ks.map((k) => [k, inAmount((shc[k] || 0) / 100)]));
 }
+
+/* ---------- friends ----------
+   With friends, the amount typed is the whole amount paid. Each friend's part is taken off it and what is left is the
+   household's own share: the only part that is spending. "Paid by" a friend asks only for the user's share instead. */
+const friendsOk = () => FR.enabled() && ad.type === "expense" && !ad.split && !ad.group && !ad.rep && ad.mode !== "rule" && !fromRuleTx();
+const friendOn = () => friendsOk() && ad.fr.on && ad.fr.ids.length > 0 && !ad.pf;
+/* Shared with friends, or paid by one: Split, Income and Repeat are not offered (they would lose what the friends owe). The friends come off first. */
+const withFriends = () => friendOn() || (friendsOk() && !!ad.pf);
+const fsum = (p) => (p ? Object.values(p).reduce((s, v) => s + (v > 0 ? v : 0), 0) : 0);
+/* Each chosen friend's part of a total, in cents (NaN when unreadable): evenly, the user taking the spare cents; or as typed */
+function friendParts(total) {
+  if (!friendOn()) return null;
+  const ids = ad.fr.ids;
+  if (ad.fr.mode === "even") { const base = Math.floor(total / (ids.length + 1)); return Object.fromEntries(ids.map((id) => [id, base])); }
+  const out = {};
+  for (const id of ids) { const r = C.readAmount(ad.fr.cust[id]); out[id] = r.empty ? 0 : r.ok && r.v >= 0 ? C.cents(r.v) : NaN; }
+  return out;
+}
+/* The household's own share of what was typed, in cents */
+function ownC() { const c = C.cents(amount()); return c - fsum(friendParts(c)); }
+/* What a loaded entry's friend parts look like in the sheet: evenly when they are, else by amount */
+function loadFriends(fsh, total) {
+  ad.fr = { on: false, ids: [], mode: "even", cust: {}, adding: false };
+  if (!fsh) return;
+  const ids = Object.keys(fsh), base = Math.floor(total / (ids.length + 1));
+  ad.fr = { on: true, ids, mode: ids.every((id) => fsh[id] === base) ? "even" : "custom", cust: Object.fromEntries(ids.map((id) => [id, inAmount(fsh[id] / 100)])), adding: false };
+}
+/* What was there before an edit, for Undo: the friend fields cleared when it had none */
+const prevBody = (x) => Object.assign(FR.enabled() ? { friend_shares: null, paid_by_friend: null } : {}, toApi(x));
 
 /* ---------- split receipt ---------- */
 /* Each part's cents. One part left empty takes what is left. */
@@ -147,10 +177,16 @@ function problem() {
     const left = partsLeft();
     if (amount() && left) return { f: "parts", btn: left > 0 ? t("Assign {amount} more", { amount: f(left / 100) }) : t("Take {amount} off the parts", { amount: f(-left / 100) }) };
   }
+  if (friendOn() && amount()) {
+    const c = C.cents(amount()), p = friendParts(c), v = Object.values(p);
+    if (v.some((x) => isNaN(x))) return { f: "fr", m: t("Use numbers only, like 12.40."), btn: t("Fix the highlighted field") };
+    if (v.some((x) => x <= 0)) return { f: "fr", m: t("Each friend’s part needs an amount more than zero."), btn: t("Fix the highlighted field") };
+    if (fsum(p) > c) return { f: "fr", m: t("{amount} more than the total", { amount: f((fsum(p) - c) / 100) }), btn: t("Take {amount} off the shares", { amount: f((fsum(p) - c) / 100) }) };
+  }
   if (shared() && ad.sm === "custom" && keys().length > 2 && amount()) {
     const typed = custTyped(), ks = keys();
     if (ks.some((k) => isNaN(typed[k]))) return { f: "cust", m: t("Use numbers only, like 12.40."), btn: t("Fix the highlighted field") };
-    const left = C.cents(amount()) - ks.reduce((s, k) => s + typed[k], 0);
+    const left = ownC() - ks.reduce((s, k) => s + typed[k], 0);
     if (left) return { f: "cust", m: left > 0 ? t("{amount} left to share", { amount: f(left / 100) }) : t("{amount} more than the total", { amount: f(-left / 100) }), btn: left > 0 ? t("Share {amount} more", { amount: f(left / 100) }) : t("Take {amount} off the shares", { amount: f(-left / 100) }) };
   }
   const rep = ad.rep || ad.mode === "rule";
@@ -202,6 +238,7 @@ function sheetHtml() {
   const main = '<section class="w-apage" data-pstep="main">' + headHtml() +
     (phone ? phoneAmount() : amountRow()) +
     '<p class="w-acap" id="add-editing" hidden></p>' +
+    '<p class="w-acap" id="add-frcap" hidden aria-live="polite"></p>' +
     '<p class="w-err w-acenter" id="add-aerr" hidden role="alert"></p>' +
     '<div class="w-gl w-ag" id="add-g1">' +
       '<div class="w-gr w-aname" id="add-namerow"><label for="add-name" id="lbl-name" class="vh"></label>' +
@@ -219,6 +256,10 @@ function sheetHtml() {
       dateRow +
       '<div class="w-dcal w-acal" id="add-cal" hidden role="group" aria-labelledby="lbl-date"></div>' +
       pickRow("add-acctrow", "add-acctsel", "lbl-acct", t("Account"), true) +
+      // Friends: share the cost with them, or say one of them paid
+      '<button type="button" class="w-gr" id="add-frrow" data-frtoggle aria-expanded="false" aria-controls="add-frbox" hidden><span class="k">' + t("Shared or paid by a friend") + '</span><span class="v" id="add-frv"></span>' + chev(true) + "</button>" +
+      '<div class="w-afr" id="add-frbox" hidden></div>' +
+      pickRow("add-pfrow", "add-pfsel", "lbl-pf", t("Paid by a friend"), true) +
       '<button type="button" class="w-gr" id="add-reprow" data-step="repeat"><span class="k">' + t("Repeat") + '</span><span class="v" id="add-repv"></span>' + chev(dateSeg) + "</button>" +
       '<div class="w-gr" id="add-tagrow"><label class="k" id="lbl-tags" for="add-tag">' + t("Tags") + '</label><span class="v w-atags" role="group" aria-labelledby="lbl-tags"><span id="add-tags" class="w-contents"></span>' +
         '<input id="add-tag" list="add-taglist" autocomplete="off" aria-label="' + esc(t("Add a tag")) + '"><datalist id="add-taglist"></datalist></span></div>' +
@@ -229,10 +270,11 @@ function sheetHtml() {
       '<input type="file" id="add-bill-in" class="vh" accept="image/*,application/pdf" multiple tabindex="-1" aria-hidden="true">' +
     "</div>" +
     '<p class="w-glf" id="add-rep-l" hidden></p>' +
+    '<p class="w-err w-glf" id="add-frerr" hidden role="alert"></p>' +
     '<p class="w-err w-glf" id="add-derr" hidden role="alert"></p>' +
     '<p class="w-dup" id="add-dup" hidden></p>' +
     '<p class="w-err w-glf" id="add-serr" hidden role="alert"></p>' +
-    (edit ? '<div class="w-gl" id="add-delgrp" hidden><button type="button" class="w-gr red" id="add-del"></button></div>' : "") +
+    (edit ? '<div class="w-gl" id="add-delgrp" hidden><button type="button" class="w-gr acc" id="add-torepay" data-torepay hidden>' + esc(t("This is a repayment")) + '</button><button type="button" class="w-gr red" id="add-del"></button></div>' : "") +
     (edit ? "" : '<div class="' + (phone ? "w-pfoot" : "w-afoot") + '"><button class="w-btn primary w-submit" type="submit" id="add-go"></button></div>') +
     (phone ? KEYPAD() : "") +
     "</section>";
@@ -265,6 +307,7 @@ function render() {
   setText("add-title", title);
   setText("add-htitle", rule ? (inc ? t("Income") : t("Bill")) : t("Transaction"));
   pressed("add-type", "data-at", ad.type);
+  document.querySelectorAll('#add-type [data-at]').forEach((b) => { b.disabled = b.dataset.at !== "expense" && withFriends(); });
   const cap = pending() ? t("Waiting to send") : "";
   setText("add-editing", cap);
   show("add-editing", !!cap);
@@ -325,10 +368,11 @@ function render() {
   setHtml("add-bills", ad.files.map((x, i) => '<span class="w-chip on">' + esc(x.name) + '<button type="button" class="w-chipx" data-billx="' + i + '" aria-label="' + esc(t("Remove {file}", { file: x.name })) + '">' + icon("x", "x") + "</button></span>").join(""));
 
   // account: when there is one in use (or this one has an account that is not any more)
-  const acctOn = A.enabled() && (A.active().length > 0 || !!ad.acct);
+  const acctOn = A.enabled() && (A.active().length > 0 || !!ad.acct) && !(friendsOk() && ad.pf);
   show("add-acctrow", acctOn);
   if (acctOn) renderAcct();
 
+  renderFriends();
   renderRepeat();
 
   // errors, under the field they belong to
@@ -342,7 +386,7 @@ function render() {
   const nameMsg = ad.nameTried && nameMissing() ? needName() : "";
   setText("add-nerr", nameMsg); show("add-nerr", !!nameMsg);
   if (nm) nm.setAttribute("aria-invalid", String(!!nameMsg));
-  for (const [id, fld] of [["add-derr", "date"], ["add-rerr", "rep"], ["add-cerr", "cust"]]) {
+  for (const [id, fld] of [["add-derr", "date"], ["add-rerr", "rep"], ["add-cerr", "cust"], ["add-frerr", "fr"]]) {
     const m = er && er.f === fld && er.m ? er.m : "";
     setText(id, m); show(id, !!m);
   }
@@ -360,11 +404,70 @@ function render() {
   }
   const canDelete = !!(ad.edit || ad.group);
   show("add-delgrp", canDelete);
+  // An income that was really a friend paying back: becomes a repayment, in one step
+  show("add-torepay", !!ad.edit && ad.type === "income" && ad.edit.type === "income" && FR.enabled() && !pending() && !ad.group);
   setText("add-del", t("Delete transaction"));
 
   if (phone) renderPhone(a);
   renderPages();
   syncPicks(form());
+}
+
+/* Friends: the row that turns sharing on, the panel under it (who, evenly or by amount), and who paid when it was a friend */
+function renderFriends() {
+  const ok = friendsOk(), on = ok && ad.fr.on && !ad.pf, chosen = on ? ad.fr.ids.filter((id) => FR.friend(id)) : [];
+  // One row, and only for a household that has friends. It opens what is shared, and who paid when it was a friend.
+  const panel = ok && (ad.fr.on || !!ad.pf);
+  show("add-frrow", ok && (FR.active().length > 0 || panel));
+  const row = $("add-frrow");
+  if (row) row.setAttribute("aria-expanded", String(panel));
+  setText("add-frv", ok && ad.pf ? t("paid by {name}", { name: FR.name(ad.pf) }) : on && chosen.length ? chosen.map((id) => FR.name(id)).join(", ") : on ? t("Pick friends") : t("Off"));
+  const box = $("add-frbox");
+  if (box) {
+    box.hidden = !on;
+    if (on) {
+      const key = [ad.fr.ids.join(","), ad.fr.mode, ad.fr.adding, FR.active().map((x) => x.id + x.name).join(",")].join("|");
+      if (built.fr !== key) { built.fr = key; box.innerHTML = friendsHtml(); }
+      const c = C.cents(amount()), p = friendParts(c);
+      if (ad.fr.mode === "even") {
+        // Their even parts are shown, to be seen and, by amount, changed
+        ad.fr.ids.forEach((id) => { ad.fr.cust[id] = p && c ? inAmount(p[id] / 100) : ""; });
+      }
+      box.querySelectorAll("[data-fra]").forEach((inp) => { if (document.activeElement !== inp && inp.value !== (ad.fr.cust[inp.dataset.fra] || "")) inp.value = ad.fr.cust[inp.dataset.fra] || ""; });
+      const nm = box.querySelector("#add-frname");
+      if (nm && ad.fr.adding && !nm.dataset.focused) { nm.dataset.focused = "1"; nm.focus(); }
+    }
+  }
+  // The amount is the whole cost: say what the household's own share of it is
+  const c = C.cents(amount()), pf = ok && ad.pf ? FR.friend(ad.pf) : null;
+  const cap = friendOn() && c ? t("Your share {own} of {total}", { own: f(ownC() / 100), total: f(c / 100) }) : pf ? t("Your share only: {name} paid, so you owe them this.", { name: pf.name }) : "";
+  setText("add-frcap", cap);
+  show("add-frcap", !!cap);
+  // Paid by a friend: not with friends sharing it, and only when there are friends to pick
+  const pfOn = panel && !(ad.fr.on && ad.fr.ids.length) && (FR.active().length > 0 || !!ad.pf);
+  show("add-pfrow", pfOn);
+  const sel = $("add-pfsel");
+  if (sel && pfOn) {
+    const list = FR.active().slice(), own = FR.friend(ad.pf);
+    if (own && !list.includes(own)) list.push(own);
+    const opts = '<option value="">' + esc(t("None")) + "</option>" + list.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + "</option>").join("");
+    if (built.pf !== opts) { sel.innerHTML = opts; built.pf = opts; }
+    sel.value = ad.pf;
+  }
+}
+function friendsHtml() {
+  const chosen = new Set(ad.fr.ids), list = FR.active().slice();
+  for (const id of ad.fr.ids) { const x = FR.friend(id); if (x && !list.includes(x)) list.push(x); }
+  const chips = list.map((x) => '<button type="button" class="w-chip' + (chosen.has(x.id) ? " on" : "") + '" data-frp="' + esc(x.id) + '" aria-pressed="' + chosen.has(x.id) + '">' + FR.avatar(x, "sm") + esc(x.name) + "</button>").join("") +
+    '<button type="button" class="w-chip" data-frnew>' + icon("plus") + esc(t("New friend")) + "</button>";
+  const add = ad.fr.adding || !list.length
+    ? '<div class="w-gr w-afradd"><input id="add-frname" class="w-end" maxlength="60" autocomplete="off" placeholder="' + esc(t("Name")) + '" aria-label="' + esc(t("Name")) + '"><button type="button" class="w-alink" data-fradd>' + esc(t("Add")) + "</button></div>" : "";
+  const mode = ad.fr.ids.length
+    ? '<div class="w-gr"><span class="k">' + esc(t("Split")) + "</span>" + seg("add-frmode", [["even", esc(t("Evenly"))], ["custom", esc(t("By amount"))]], ad.fr.mode, t("Split"), "w-aseg") + "</div>" +
+      ad.fr.ids.map((id) => '<label class="w-gr"><span class="k">' + esc(FR.name(id)) + '</span><input class="w-anum w-aamt" data-fra="' + esc(id) + '" inputmode="decimal" autocomplete="off"' + (ad.fr.mode === "even" ? " readonly" : "") +
+        ' placeholder="0' + esc(decSep()) + '00" aria-label="' + esc(t("{name}’s part", { name: FR.name(id) })) + '"></label>').join("")
+    : "";
+  return '<div class="w-gr w-afrp"><div class="w-chips" role="group" aria-label="' + esc(t("Friends")) + '">' + chips + "</div></div>" + add + mode;
 }
 
 /* Account: No account, then the accounts in use (and this entry's own, if it was archived since) */
@@ -418,7 +521,7 @@ function sharesLine(sh) {
   return list;
 }
 function renderSplit() {
-  const ks = keys(), two = ks.length === 2, total = C.cents(amount()), cust = ad.sm === "custom", on = shared();
+  const ks = keys(), two = ks.length === 2, total = ownC(), cust = ad.sm === "custom", on = shared();
   const sh = on && total ? sharesFor(total) : null;
   const exp = ad.type === "expense";
   // Desktop: two pop-up rows
@@ -563,7 +666,7 @@ function calClosed() {
 
 function renderRepeat() {
   const rule = ad.mode === "rule", fromRule = fromRuleTx(), can = canRepeat();
-  show("add-reprow", (can || rule) && !fromRule);
+  show("add-reprow", (can || rule) && !fromRule && !withFriends());
   setText("add-repv", rule && !ad.rep ? shortLabel(Object.assign({}, ad, { rep: true })) : shortLabel(ad));
   const known = !ad.rep && !isEdit() && ad.name.trim() ? state.rules.find((x) => x.n.trim().toLowerCase() === ad.name.trim().toLowerCase() && x.type === ad.type) : null;
   let label = "";
@@ -601,7 +704,7 @@ function renderPages() {
   if (ad.step === "cat") {
     const opts = cache.cats.slice();
     const rows = opts.map((c) => '<button type="button" class="w-gr" data-pcat="' + esc(c) + '" aria-pressed="' + (ad.cat === c) + '">' + tile(c) + '<span class="k">' + esc(c) + "</span>" + (ad.cat === c ? icon("check", "w-ack") : "") + "</button>");
-    if (opts.length && !ad.rule) rows.push('<button type="button" class="w-gr" data-psplit><span class="w-ico w-conew">' + icon("split") + '</span><span class="k">' + t("Split across categories") + "</span></button>");
+    if (opts.length && !ad.rule && !withFriends()) rows.push('<button type="button" class="w-gr" data-psplit><span class="w-ico w-conew">' + icon("split") + '</span><span class="k">' + t("Split across categories") + "</span></button>");
     setHtml("add-pcats", rows.join(""));
   }
 }
@@ -610,9 +713,9 @@ function renderDup(a) {
   const box = $("add-dup");
   if (!box) return;
   const nm = addName().toLowerCase(), d = dateOf(), skip = new Set((ad.group || (ad.edit ? [ad.edit] : [])).map((x) => x.id));
-  const dup = a > 0 && nm && !ad.rule ? state.tx.find((x) => x.d === d && !skip.has(x.id) && Math.abs(x.a - a) < 0.005 && (x.n || x.c).toLowerCase() === nm) : null;
+  const dup = a > 0 && nm && !ad.rule ? state.tx.find((x) => x.d === d && !skip.has(x.id) && Math.abs(x.paidc / 100 - a) < 0.005 && (x.n || x.c).toLowerCase() === nm) : null;
   box.hidden = !dup;
-  if (dup) box.innerHTML = "<b>" + esc(t("Already added?")) + "</b> " + esc(t("{name}, {amount} is already on {date}. Add it only if it really happened twice.", { name: dup.n || dup.c, amount: f(dup.a), date: dlabL(dup.d) }));
+  if (dup) box.innerHTML = "<b>" + esc(t("Already added?")) + "</b> " + esc(t("{name}, {amount} is already on {date}. Add it only if it really happened twice.", { name: dup.n || dup.c, amount: f(dup.paidc / 100), date: dlabL(dup.d) }));
 }
 
 /* ---------- phone ---------- */
@@ -729,7 +832,7 @@ const SPLIT = "\u0000split"; // the list's last option: split a receipt across c
 function openCat() {
   ad.catQ = "";
   ad.copts = cache.cats.slice();
-  if (ad.copts.length && !ad.rule) ad.copts.push(SPLIT);
+  if (ad.copts.length && !ad.rule && !withFriends()) ad.copts.push(SPLIT);
   ad.chl = Math.max(0, ad.copts.indexOf(ad.cat));
   renderCatList();
 }
@@ -790,7 +893,10 @@ function fillTx(tx) {
     ad.amt = inAmount(group.reduce((s, x) => s + x.ac, 0) / 100);
   } else {
     ad.edit = tx;
-    ad.amt = inAmount(tx.a);
+    // With friends the amount is what was paid; the household's own share is what is left of it
+    ad.amt = inAmount(tx.paidc / 100);
+    loadFriends(tx.fsh, tx.paidc);
+    ad.pf = tx.pf || "";
   }
   const first = ad.group ? ad.group[0] : tx;
   ad.cat = first.c;
@@ -836,6 +942,9 @@ function fill(o) {
   if (o.person !== undefined) { const w = validWho(o.person === null ? "shared" : String(o.person)); if (w) { ad.who = w; ad.touched.who = 1; } }
   if (o.name) ad.name = String(o.name);
   if (o.amount) ad.amt = typeof o.amount === "number" ? inAmount(o.amount) : String(o.amount);
+  // A copy of an entry shared with friends, or paid by one
+  if (o.fsh && FR.enabled()) loadFriends(o.fsh, C.cents(Number(o.amount)));
+  if (o.pf && FR.enabled()) ad.pf = o.pf;
   if (o.category && ad.type === "expense") { ad.cat = o.category; ad.touched.cat = 1; }
   if (o.account !== undefined && (!o.account || A.active().some((a) => a.id === o.account))) { ad.acct = o.account || ""; ad.touched.acct = 1; }
   if (o.freq && ["daily", "weekly", "monthly", "yearly"].includes(o.freq)) {
@@ -847,7 +956,7 @@ function fill(o) {
 }
 function build() {
   layout = isPhone() ? "phone" : "desk";
-  built = { split: "", parts: "", sm: "", by: "", acct: "" };
+  built = { split: "", parts: "", sm: "", by: "", acct: "", fr: "", pf: "" };
   $("add-modal").innerHTML = '<form class="w-sheet w-add' + (layout === "phone" ? " w-addp" : "") + '" id="add-form" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="add-title" autocomplete="off" novalidate>' +
     sheetHtml() + "</form>";
 }
@@ -893,7 +1002,7 @@ function closeNow() {
 }
 function snapshot() {
   return JSON.stringify([ad.type, ad.amt.trim(), ad.name.trim(), ad.cat, ad.who, ad.acct, ad.sm, ad.pct, ad.custCents, ad.cust, ad.by, dateOf(), ad.tags, ad.tagDraft.trim(), ad.note.trim(), ad.files.length,
-    ad.rep, ad.rep ? [ad.fq, ad.every, ad.unit, ad.end, ad.until, ad.count] : 0, ad.split, ad.split ? ad.parts.map((p) => [p.c, p.amt]) : 0]);
+    ad.rep, ad.rep ? [ad.fq, ad.every, ad.unit, ad.end, ad.until, ad.count] : 0, ad.split, ad.split ? ad.parts.map((p) => [p.c, p.amt]) : 0, ad.pf, ad.fr.on ? [ad.fr.ids, ad.fr.mode, ad.fr.mode === "custom" ? ad.fr.cust : 0] : 0]);
 }
 function discard(then) {
   const ed = isEdit();
@@ -915,6 +1024,34 @@ function switchTo(o) {
   if (snapshot() === ad.snap) go(); else discard(go);
 }
 
+/* ---------- friends: a new one, evenly or by amount, and an income that was a repayment ---------- */
+async function addFriend() {
+  const input = $("add-frname"), name = input ? input.value.trim() : "";
+  if (!name) { if (input) input.focus(); return; }
+  try {
+    const made = await POST("/friends", { name });
+    FR.upsertFriend(made);
+    ad.fr.ids.push(made.id);
+    if (ad.fr.mode === "custom") ad.fr.cust[made.id] = "";
+    ad.fr.adding = false;
+    built.fr = "";
+    render();
+  } catch (e) { ad.serr = e.message; render(); }
+}
+function setFrMode(mode) {
+  if (mode === ad.fr.mode) return;
+  // By amount starts from the even parts shown, so nothing jumps
+  ad.fr.mode = mode;
+  built.fr = "";
+  render();
+}
+async function toRepayment() {
+  const x = ad.edit;
+  if (!x) return;
+  const mod = await import("./friendsheet.js");
+  mod.openIncomeRepayment(x, () => closeNow());
+}
+
 /* ---------- bills and photos, kept until it is saved ---------- */
 async function stage(files) {
   if (!form() || $("add-billb").hidden) return;
@@ -926,13 +1063,15 @@ async function stage(files) {
 
 /* ---------- saving ---------- */
 function body(euros, category) {
-  const c = C.cents(euros), sh = shared();
+  // With friends the amount typed is the whole cost: the transaction keeps the household's own share, and what each friend owes beside it
+  const c = C.cents(euros), fp = friendParts(c), own = c - fsum(fp), sh = shared(), byFriend = friendsOk() && ad.pf;
   return {
-    name: ad.name.trim(), category, tags: allTagsChosen().map((g) => g.replace(/^#/, "")), amount: (c / 100).toFixed(2),
-    type: ad.type, date: dateOf(), person_id: sh ? null : Number(ad.who), shares: sh ? sharesFor(c) : null,
+    name: ad.name.trim(), category, tags: allTagsChosen().map((g) => g.replace(/^#/, "")), amount: (own / 100).toFixed(2),
+    type: ad.type, date: dateOf(), person_id: sh ? null : Number(ad.who), shares: sh ? sharesFor(own) : null,
     paid_by: sh && ad.type === "expense" ? Number(payer()) : null, note: ad.note.trim(),
-    // Not sent at all for an encrypted household, which keeps no accounts
-    ...(A.enabled() ? { account_id: ad.acct || null } : {}),
+    // Not sent at all for an encrypted household, which keeps no accounts or friends. A cost a friend paid has no account.
+    ...(A.enabled() ? { account_id: byFriend ? null : ad.acct || null } : {}),
+    ...(FR.enabled() ? { friend_shares: fp && fsum(fp) ? fp : null, paid_by_friend: byFriend ? ad.pf : null } : {}),
   };
 }
 function partBodies() {
@@ -942,6 +1081,8 @@ function partBodies() {
 function ruleBody() {
   const r = formRule(ad, dateOf()), b = body(amount(), ad.cat);
   delete b.date;
+  // A rule can't share its charges with friends
+  delete b.friend_shares; delete b.paid_by_friend;
   return Object.assign(b, { startDate: r.start, endDate: r.endDate || null, frequency: r.freq, interval: r.every, about: !!ad.about });
 }
 function ruleOf(raw) {
@@ -952,8 +1093,10 @@ async function fullRows(list) {
   const rows = await Promise.all(list.map((x) => GET("/transactions/id/" + x.id)));
   return rows.map((r) => r && r[0]).filter(Boolean);
 }
-async function restoreRows(rows) { if (rows.length) upsertTx(await POST("/transactions/restore", rows)); }
-async function deleteRows(list) { await Promise.all(list.map((x) => DEL("/transactions/" + x.id))); removeTx(list.map((x) => x.id)); }
+/* What repayments were linked to is in force only while the expense exists: read again after it is deleted or comes back */
+const relink = () => (FR.enabled() ? FR.reload().catch(() => { /* the next load has it */ }) : null);
+async function restoreRows(rows) { if (rows.length) { upsertTx(await POST("/transactions/restore", rows)); await relink(); } }
+async function deleteRows(list) { await Promise.all(list.map((x) => DEL("/transactions/" + x.id))); removeTx(list.map((x) => x.id)); await relink(); }
 const nameOf = (b) => b.name || b.category;
 function waiting(kind, payload, qid) {
   const item = Q.enqueue(kind, payload, qid);
@@ -977,7 +1120,7 @@ async function saveTx() {
     upsertTx(await PUT("/transactions/" + prev.id, b));
     return {
       msg: t("Saved {name}, {amount}", { name: nameOf(b), amount: f(amount()) }), id: prev.id,
-      undo: async () => { upsertTx(await PUT("/transactions/" + prev.id, toApi(prev))); refresh({ tx: true }); },
+      undo: async () => { upsertTx(await PUT("/transactions/" + prev.id, prevBody(prev))); await FR.reload().catch(() => {}); refresh({ tx: true }); },
     };
   }
   let res;
@@ -1221,10 +1364,15 @@ async function deleteCurrent() {
   }
   try {
     const rows = await fullRows(list);
+    const linked = FR.linksIn(list.map((x) => x.id));
     await deleteRows(list);
     closeNow();
     refresh({ tx: true });
-    toast(t("Deleted {name}", { name }), async () => { await restoreRows(rows); refresh({ tx: true }); });
+    toast(t("Deleted {name}", { name }), async () => {
+      await restoreRows(rows);
+      refresh({ tx: true });
+      return FR.droppedNote(linked - FR.linksIn(rows.map((r) => r.id)));
+    });
   } catch (e) {
     ad.serr = e.message;
     render();
@@ -1252,6 +1400,7 @@ async function startTransfer() {
   (await import("./transfer.js")).openTransfer(o);
 }
 function setType(type) {
+  if (type !== "expense" && withFriends()) return;
   if (type === "transfer") return startTransfer();
   if (ad.type === type) return;
   ad.type = type;
@@ -1262,6 +1411,7 @@ function setType(type) {
   render();
 }
 function toggleSplit() {
+  if (!ad.split && withFriends()) return;
   if (!ad.split) {
     ad.split = true;
     ad.rep = false;
@@ -1292,6 +1442,25 @@ function onClick(ev) {
   if (at("[data-addbill]")) { const pick = $("add-bill-in"); pick.value = ""; pick.click(); return; }
   if ((x = at("[data-billx]"))) { ad.files.splice(+x.dataset.billx, 1); render(); return; }
   if ((x = at("[data-at]"))) return setType(x.dataset.at);
+  if (at("[data-frtoggle]")) {
+    // Closing it is Off: nothing shared, nobody paid
+    const open = ad.fr.on || !!ad.pf;
+    ad.fr.on = !open;
+    if (open) ad.pf = "";
+    ad.fr.adding = ad.fr.on && !FR.active().length;
+    render();
+    return;
+  }
+  if ((x = at("[data-frp]"))) {
+    const id = x.dataset.frp, i = ad.fr.ids.indexOf(id);
+    if (i >= 0) { ad.fr.ids.splice(i, 1); delete ad.fr.cust[id]; } else { ad.fr.ids.push(id); if (ad.fr.mode === "custom") ad.fr.cust[id] = ""; }
+    render();
+    return;
+  }
+  if (at("[data-frnew]")) { ad.fr.adding = true; built.fr = ""; render(); return; }
+  if (at("[data-fradd]")) return addFriend();
+  if ((x = at("#add-frmode [data-v]"))) { setFrMode(x.dataset.v); return; }
+  if (at("[data-torepay]")) return toRepayment();
   if (at("[data-nosplit]")) return toggleSplit();
   if ((x = at("[data-si]"))) return pickSugg(+x.dataset.si);
   if ((x = at("[data-co]"))) return pickCat(+x.dataset.co);
@@ -1372,12 +1541,13 @@ function onInput(ev) {
   if (id === "add-cat") { filterCat(n.value); return; }
   if (id === "add-split-r") { ad.sm = "custom"; ad.pct = +n.value; ad.custCents = null; render(); return; }
   if (id === "add-split-a") {
-    const a = amount(), r = C.readAmount(n.value);
-    if (a > 0 && r.ok && !r.empty) { const c = Math.max(0, Math.min(C.cents(a), C.cents(r.v))); ad.custCents = c; ad.custFor = C.cents(a); ad.pct = (c / C.cents(a)) * 100; }
+    const own = ownC(), r = C.readAmount(n.value);
+    if (own > 0 && r.ok && !r.empty) { const c = Math.max(0, Math.min(own, C.cents(r.v))); ad.custCents = c; ad.custFor = own; ad.pct = (c / own) * 100; }
     render();
     return;
   }
   if (n.dataset.cust !== undefined) { ad.cust[n.dataset.cust] = n.value; render(); return; }
+  if (n.dataset.fra !== undefined) { ad.fr.cust[n.dataset.fra] = n.value; render(); return; }
   if (n.dataset.pa !== undefined) { ad.parts[+n.dataset.pa].amt = n.value; render(); return; }
   if (id === "add-every") { ad.every = n.value; render(); return; }
   if (id === "add-count") { ad.count = n.value; render(); return; }
@@ -1389,6 +1559,8 @@ function onChange(ev) {
   if (id === "add-unit") { ad.unit = n.value; render(); return; }
   if (id === "add-bysel") { ad.by = n.value; ad.custCents = null; render(); return; }
   if (id === "add-acctsel") { ad.acct = n.value; ad.touched.acct = 1; render(); return; }
+  // A friend who paid: no account of yours, and nothing shared with other friends
+  if (id === "add-pfsel") { ad.pf = n.value; if (ad.pf) { ad.acct = ""; ad.fr.on = false; } else ad.fr.on = true; render(); return; }
   if (id === "add-smsel") { setSm(n.value); return; }
   if (id === "add-endsel") {
     ad.end = n.value;
@@ -1471,6 +1643,7 @@ function onKey(ev) {
     }
     if (id === "add-cat") { ev.preventDefault(); if (catOpen()) pickCat(ad.chl); else if (layout === "phone") n.blur(); else commit(false); return; }
     if (id === "add-tag") { ev.preventDefault(); addTag(); return; }
+    if (id === "add-frname") { ev.preventDefault(); addFriend(); return; }
     if (id === "add-newcat") { ev.preventDefault(); const v = n.value.trim(); if (v) { ad.cat = v; ad.touched.cat = 1; n.value = ""; goStep("main"); } return; }
     if (n.dataset && n.dataset.pa !== undefined) {
       ev.preventDefault();

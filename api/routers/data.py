@@ -23,6 +23,8 @@ from ..models.people import Person
 from ..models.transactions import Transaction
 from ..services import backups as backup_service
 from ..services import entries
+from ..services.friends import paid_cents
+from ..util import to_cents
 from ..services.ledger import people_ids, clean_tags
 from .auth import Actor, check_login, config, set_config
 from .transactions import prepare
@@ -138,11 +140,11 @@ def import_preview(
         category = row.category
         if ref in known:
             item["status"] = "skipped"
-        elif any(t.import_ref and t.type == row.type and t.amount == row.amount and t.date == row.date and t.name.strip().lower() == row.name.strip().lower() for t in imported):
+        elif any(t.import_ref and t.type == row.type and to_cents(row.amount) in (paid_cents(t), to_cents(t.amount)) and t.date == row.date and t.name.strip().lower() == row.name.strip().lower() for t in imported):
             # Already in Wally from another file, such as Wally's own export of a matched row
             item["status"] = "skipped"
         else:
-            same = [t for t in typed if t.id not in taken and t.type == row.type and t.amount == row.amount and abs((t.date - row.date).days) <= 3]
+            same = [t for t in typed if t.id not in taken and t.type == row.type and to_cents(row.amount) in (paid_cents(t), to_cents(t.amount)) and abs((t.date - row.date).days) <= 3]
             match = next((t for t in same if similar(t.name, row.name)), None)
             possible = None if match else next((t for t in same if t.date == row.date), None)
             if match or possible:

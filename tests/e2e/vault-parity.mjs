@@ -129,6 +129,7 @@ try {
       if ((k === "id" || k === "recurringID" || k === "match_id") && typeof v === "string" && v.length >= 32) return name(side, v);
       if (k === "account_unknown" && v === false) return undefined;
       if (k === "account_id" && v === null) return undefined;   // an encrypted household keeps no accounts: none is the only answer there
+      if ((k === "friend_shares" || k === "paid_by_friend") && v === null) return undefined;   // nor friends
       if (k === "group_id" && v) return "group";
       if (k === "amount" && (typeof v === "string" || typeof v === "number")) return Math.round(Number(v) * 100);
       if (k === "rule_id") return v === null ? null : "rule";

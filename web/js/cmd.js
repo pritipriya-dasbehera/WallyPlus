@@ -5,6 +5,7 @@ import { navigate, setScope, railed, setRail } from "./shell.js";
 import { trapFocus, hideTip, holdPage } from "./ui.js";
 import { shortDesc } from "./sched.js";
 import * as A from "./accounts.js";
+import * as FR from "./friends.js";
 
 const MAX = 12;
 let items = [];
@@ -59,6 +60,7 @@ function build(q) {
     [t("Go to"), t("Budget"), "target", go("/budget")],
     [t("Go to"), t("Recurring"), "repeat", go("/recurring")],
     ...(A.enabled() ? [[t("Go to"), t("Accounts"), "wallet", go("/accounts")]] : []),
+    ...(FR.enabled() ? [[t("Go to"), t("Friends"), "users", go("/friends")]] : []),
     [t("Go to"), t("Month in review"), "cal", go("/review")],
     [t("Go to"), t("Settings"), "settings", go("/settings")],
     [t("Add"), t("New expense"), "plus", () => add()],

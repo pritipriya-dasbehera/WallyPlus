@@ -269,7 +269,7 @@ function renderUpcoming() {
 /* ---------- Recent: the last four in the period ---------- */
 function renderRecent(r) {
   const list = [];
-  for (const x of state.tx) { if (x.d > r.end) continue; if (x.d < r.start) break; if (amt(x) > 0) list.push(x); if (list.length >= 4) break; }
+  for (const x of state.tx) { if (x.d > r.end) continue; if (x.d < r.start) break; if (amt(x) > 0 || x.fsh) list.push(x); if (list.length >= 4) break; }
   show("recent", list.length > 0);
   $("s-recent").innerHTML = list.map((x) => {
     const inc = x.type === "income", v = amt(x);

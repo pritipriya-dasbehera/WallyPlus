@@ -265,7 +265,9 @@ export const state = {
   tags: [],
   irules: [],
   accounts: [],          // [{id, name, kind, last4, balance, balance_date, archived, position}], archived ones too (js/accounts.js)
-  transfers: [],         // money moved between accounts, newest first
+  transfers: [],         // money moved between accounts (or to and from a friend), newest first
+  friends: [],           // [{id, name, color, match, opening, archived}], archived ones too (js/friends.js)
+  settlements: [],       // what repayments were for: [{id, transfer_id, transaction_id, friend_id, cents}]
   details: { refs: [], links: [], files: [] },   // references, links and bills of every entry (js/details.js): none for an encrypted household
   prefs: {},
   scope: "all",          // "all" or a person key
@@ -300,17 +302,20 @@ export function av(key, cls) {
 }
 export function couple() { return state.people.length >= 2; }
 
-/* A row of /ledger: [id, date, name, category, cents, type, created, person_id, created_by, shares, paid_by, tags, recurring_id, note, group_id, import_ref, source, account_id] */
+/* A row of /ledger: [id, date, name, category, cents, type, created, person_id, created_by, shares, paid_by, tags, recurring_id, note, group_id, import_ref, source, account_id, friend_shares, paid_by_friend] */
 function uuid(hex) { return hex.length === 32 ? hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20) : hex; }
 export function fromRow(r) {
-  return fromLedger({ i: uuid(r[0]), d: r[1], n: r[2], c: r[3], a: r[4], t: r[5], ca: r[6], p: r[7], cb: r[8], s: r[9], b: r[10], g: r[11], r: r[12], o: r[13], gr: r[14], im: r[15], src: r[16], ai: r[17] });
+  return fromLedger({ i: uuid(r[0]), d: r[1], n: r[2], c: r[3], a: r[4], t: r[5], ca: r[6], p: r[7], cb: r[8], s: r[9], b: r[10], g: r[11], r: r[12], o: r[13], gr: r[14], im: r[15], src: r[16], ai: r[17], fs: r[18], pf: r[19] });
 }
 /* A transaction from the ledger or from the API, in the shape every page uses */
 export function fromLedger(r) {
   const shc = r.s || null;
   const sh = shc ? Object.fromEntries(Object.entries(shc).map(([k, v]) => [k, v / 100])) : null;
+  // a and ac are the household's own share (every total reads them); fsh is what each friend owes, in cents, and paidc
+  // what was paid: the own share plus those. Accounts and "what was paid" read paidc.
+  const fsh = r.fs && Object.keys(r.fs).length ? r.fs : null;
   return {
-    id: r.i, d: r.d, n: r.n || "", c: r.c, a: r.a / 100, ac: r.a, type: r.t === "i" ? "income" : "expense",
+    id: r.i, d: r.d, n: r.n || "", c: r.c, a: r.a / 100, ac: r.a, fsh, pf: r.pf || null, paidc: r.a + (fsh ? Object.values(fsh).reduce((s, v) => s + v, 0) : 0), type: r.t === "i" ? "income" : "expense",
     p: personKey(r.p), sh, shc, by: personKey(r.b), tags: (r.g || []).map((g) => "#" + g),
     rec: !!r.r, rid: r.r || "", note: r.o || "", cb: personKey(r.cb), gr: r.gr || null, im: !!r.im, ir: typeof r.im === "string" ? r.im : null, src: r.src || null, ca: r.ca || "", acct: r.ai || null,
   };
@@ -319,7 +324,7 @@ export function fromApi(x) {
   return fromLedger({
     i: x.id, d: x.date, n: x.name, c: x.category, a: toCents(Number(x.amount)), t: x.type === "income" ? "i" : "e",
     p: x.person_id, s: x.shares, b: x.paid_by, g: x.tags, r: x.recurringID, o: x.note, cb: x.created_by, gr: x.group_id,
-    im: x.import_ref || 0, src: x.source, ca: x.created_date, ai: x.account_id,
+    im: x.import_ref || 0, src: x.source, ca: x.created_date, ai: x.account_id, fs: x.friend_shares, pf: x.paid_by_friend,
   });
 }
 /* Back to the API's shape, for saving */
@@ -327,6 +332,8 @@ export function toApi(t) {
   return {
     name: t.n, category: t.c, tags: (t.tags || []).map((g) => g.replace(/^#/, "")), amount: (t.ac !== undefined ? t.ac / 100 : t.a).toFixed(2),
     type: t.type, date: t.d, person_id: t.p === null ? null : Number(t.p), shares: t.shc || null, paid_by: t.by === null || t.by === undefined ? null : Number(t.by), note: t.note || "", account_id: t.acct || null,
+    // Only when there are some: an encrypted household keeps no friends, and its copy takes no new fields
+    ...(t.fsh ? { friend_shares: t.fsh } : {}), ...(t.pf ? { paid_by_friend: t.pf } : {}),
   };
 }
 export function sortTx() { state.tx.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : a.ca < b.ca ? 1 : a.ca > b.ca ? -1 : 0)); }
@@ -359,7 +366,7 @@ export function fromRule(r) {
 export async function loadAll() {
   const status = state.status;
   const meKey = status.me ? String(status.me.id) : localStorage.getItem("wally.person");
-  const [people, ledger, rules, config, currency, categories, tags, icons, tagIcons, prefs, budgets, accounts, transfers, details] = await Promise.all([
+  const [people, ledger, rules, config, currency, categories, tags, icons, tagIcons, prefs, budgets, accounts, transfers, details, friends, settlements] = await Promise.all([
     GET("/people"), GET("/ledger"), GET("/recurring"), GET("/config"), GET("/currency"), GET("/categories"), GET("/tags"), GET("/categories/icons"), GET("/tags/icons"),
     meKey ? GET("/me/prefs").catch(() => ({})) : {}, GET("/budgets").catch(() => []),
     // Accounts are not kept for an encrypted household: nothing of them is asked for. A failed load is a failed load,
@@ -367,7 +374,11 @@ export async function loadAll() {
     vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers"),
     // Not needed to draw the first page: a failure leaves the entries without details until the next load
     vaultOn() ? NO_DETAILS : GET("/entries/extras").catch(() => NO_DETAILS),
+    // Friends are not kept for an encrypted household either, and a failed load is a failed load, not "no friends"
+    vaultOn() ? [] : GET("/friends"), vaultOn() ? [] : GET("/settlements"),
   ]);
+  state.friends = friends || [];
+  state.settlements = settlements || [];
   state.details = details || NO_DETAILS;
   state.budgets = budgets || [];
   state.accounts = accounts || [];
@@ -417,8 +428,11 @@ export async function reloadRules() { state.rules = (await GET("/recurring")).ma
 export async function reloadBudgets() { state.budgets = await GET("/budgets"); }
 /* Another device saved something: read it all again from this device's copy */
 export async function reloadAll() {
-  const [ledger, rules, categories, icons, tags, tagIcons, irules, budgets, accounts, transfers, details] = await Promise.all([GET("/ledger"), GET("/recurring"), GET("/categories"), GET("/categories/icons"), GET("/tags"), GET("/tags/icons"), GET("/rules"), GET("/budgets"),
-    vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers"), vaultOn() ? NO_DETAILS : GET("/entries/extras").catch(() => NO_DETAILS)]);
+  const [ledger, rules, categories, icons, tags, tagIcons, irules, budgets, accounts, transfers, details, friends, settlements] = await Promise.all([GET("/ledger"), GET("/recurring"), GET("/categories"), GET("/categories/icons"), GET("/tags"), GET("/tags/icons"), GET("/rules"), GET("/budgets"),
+    vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers"), vaultOn() ? NO_DETAILS : GET("/entries/extras").catch(() => NO_DETAILS),
+    vaultOn() ? [] : GET("/friends"), vaultOn() ? [] : GET("/settlements")]);
+  state.friends = friends;
+  state.settlements = settlements;
   state.details = details;
   state.budgets = budgets;
   state.accounts = accounts;

@@ -26,10 +26,10 @@ run() { # run <suite> [env...]
   if env "$@" node "$HERE/$name.mjs"; then echo "--- $name passed"; else echo "--- $name FAILED"; FAILED="$FAILED $name"; fi
 }
 
-SUITES=${*:-"dashboard transactions add recurring budget accounts details settings signin review flows vault vault-parity vault-setup touch"}
+SUITES=${*:-"dashboard transactions add recurring budget accounts friends details settings signin review flows vault vault-parity vault-setup touch"}
 for s in $SUITES; do
   case $s in
-    dashboard|add|flows|budget|details)
+    dashboard|add|flows|budget|details|friends)
       serve 8891 "$TMP/$s" true && run "$s" BASE=http://localhost:8891; stop 8891 ;;
     transactions)
       serve 8891 "$TMP/$s" true && run "$s" BASE=http://localhost:8891 SUITE=demo; stop 8891

@@ -5,6 +5,7 @@ import { shortDesc } from "../../sched.js";
 import { txRow, owner } from "./list.js";
 import * as A from "../../accounts.js";
 import * as D from "../../details.js";
+import * as FR from "../../friends.js";
 
 const thisYear = () => +TODAY.slice(0, 4);
 function dateText(d) { return dlabL(d) + (d.slice(0, 4) === TODAY.slice(0, 4) ? "" : " " + d.slice(0, 4)); }
@@ -23,6 +24,20 @@ function whoText(x) {
   const even = !x.shc || Math.max(...cents) - Math.min(...cents) <= 1; // an even split differs by a cent at most
   if (even && keys.length === state.people.length) return esc(t("Shared evenly, {amount} each", { amount: f(x.a / keys.length) }));
   return esc(t("Split: {parts}", { parts: keys.map((k) => pname(k) + " " + f(shareOf(x, k))).join(", ") }));
+}
+/* Friends: what was paid, who owes what for it (or who paid it for you), and the repayments linked to it. Each friend's part is
+   open, partly settled or settled. */
+function friendRows(x) {
+  const out = [];
+  if (x.fsh || x.pf) out.push([t("Paid"), '<span class="amt">' + f(x.paidc / 100) + "</span>"]);
+  const state_ = (fid) => { const s = FR.status(x, fid); return s === "settled" ? t("Settled") : s === "partly" ? t("Partly settled") : t("Open"); };
+  if (x.fsh) for (const fid of Object.keys(x.fsh)) out.push([FR.name(fid), "<span>" + esc(t("owes {amount}", { amount: f(x.fsh[fid] / 100) })) + " · " + esc(state_(fid)) + "</span>"]);
+  if (x.pf) out.push([t("Paid by"), "<span>" + esc(FR.name(x.pf)) + " · " + esc(t("you owe {amount}", { amount: f(x.ac / 100) })) + " · " + esc(state_(x.pf)) + "</span>"]);
+  for (const s of FR.settlementsOf(x.id)) {
+    const m = state.transfers.find((y) => y.id === s.transfer_id);
+    if (m) out.push([t("Repayment"), "<span>" + esc(t("{amount} on {date}", { amount: f(s.cents / 100), date: dlab(m.date) })) + "</span>"]);
+  }
+  return out;
 }
 /* For a shared expense: who paid it */
 function paidBy(x) {
@@ -67,6 +82,7 @@ export function txPanel(x, phone) {
     ft && [t("From"), "<span>" + esc(ft.from) + "</span>"],
     ft && [t("To"), "<span>" + esc(ft.to) + "</span>"],
     pb && [t("Paid by"), av(pb, "sm") + "<span>" + esc(pname(pb)) + "</span>"],
+    ...friendRows(x),
     tags && [t("Tags"), tags],
     repText && [t("Repeats"), "<span>" + esc(repText) + "</span>", true],
     x.src && [t("Imported from"), '<span class="tx-src">' + esc(x.src.name || "") + (x.src.date ? '<span class="tx-mut"> · ' + esc(dlab(x.src.date)) + "</span>" : "") + "</span>"],
@@ -90,7 +106,7 @@ export function txPanel(x, phone) {
       ? '<a class="w-gr" href="' + ruleHref + '" data-link><span class="k">' + esc(k) + '</span><span class="v tx-cv">' + v + "</span>" + icon("right", "chev") + "</a>"
       : '<div class="w-gr"><span class="k">' + esc(k) + '</span><span class="v tx-cv">' + v + "</span></div>";
     return '<div class="w-mh tx-dnav"><button type="button" class="w-plink" data-act="close">' + icon("left") + esc(t("Transactions")) + '</button><button type="button" class="w-plink" data-act="edit">' + esc(t("Edit")) + "</button></div>" +
-      '<div class="tx-dhero">' + "<b>" + esc(name) + '</b><span class="w-big' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + big(x.a) + '</span><span class="w-hint">' + esc(dateText(x.d)) + " · " + esc(audit(x)) + "</span></div>" +
+      '<div class="tx-dhero">' + "<b>" + esc(name) + '</b><span class="w-big' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + big(x.a) + '</span><span class="w-hint">' + esc(dateText(x.d)) + " · " + esc(audit(x)) + "</span>" + ofPaid(x) + "</div>" +
       '<div class="w-gl">' + fields.map(row).join("") + "</div>" + note + sibHtml + (x.pending ? "" : D.block("transaction", x.id)) +
       (year ? '<div class="w-gl">' + row(year) + "</div>" : "") +
       '<div class="w-gl"><button type="button" class="w-gr acc" data-act="dup">' + esc(t("Duplicate")) + '</button><button type="button" class="w-gr red" data-act="del">' + esc(t("Delete transaction")) + "</button></div>";
@@ -103,12 +119,14 @@ export function txPanel(x, phone) {
   // The amount, the name, and who added it under them (the category has its own row)
   return '<div class="tx-ih"><span class="tx-idate">' + esc(cap(dateText(x.d))) + '</span><span class="tx-ihr"><button type="button" class="tx-edit" data-act="edit" title="' + esc(t("Edit")) + ' (E)">' + esc(t("Edit")) + "</button>" +
       '<button type="button" class="tx-close" data-act="close" aria-label="' + esc(t("Close")) + '">' + icon("x") + "</button></span></div>" +
-    '<div class="tx-iamt"><span class="w-big amt' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + big(x.a) + '</span><span class="tx-iname">' + esc(name) + '</span><span class="tx-iadd">' + esc(audit(x)) + "</span></div>" +
+    '<div class="tx-iamt"><span class="w-big amt' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + big(x.a) + '</span><span class="tx-iname">' + esc(name) + '</span><span class="tx-iadd">' + esc(audit(x)) + "</span>" + ofPaid(x) + "</div>" +
     '<div class="tx-kv">' + rows.map(kv).join("") + "</div>" + note +
     sibHtml + (x.pending ? "" : D.block("transaction", x.id)) +
     '<div class="w-pacts tx-pacts"><button type="button" data-act="dup" title="' + esc(t("Duplicate")) + ' (D)">' + esc(t("Duplicate")) + '</button><button type="button" class="red" data-act="del" title="' + esc(t("Delete")) + ' (⌫)">' + esc(t("Delete transaction")) + "</button></div>";
 }
 const cap = (s) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
+/* The own share is the big amount: what was paid in all is said beside it */
+const ofPaid = (x) => (x.fsh ? '<span class="w-hint tx-of">' + esc(t("of {amount} paid", { amount: f(x.paidc / 100) })) + "</span>" : x.pf ? '<span class="w-hint tx-of">' + esc(t("paid by {name}", { name: FR.name(x.pf) })) + "</span>" : "");
 /* The big amount: the cents and what follows them (" €") small, as one tail */
 const big = (n) => bigMoney(n).replace(/<\/span>([^<]*)$/, "$1</span>");
 /* ---------- one day of the calendar ----------

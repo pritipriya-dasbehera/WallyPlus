@@ -3,6 +3,7 @@
    drawn, so 20,000 rows scroll as smoothly as 20. */
 import { state, t, esc, f, amt, av, pname, tile, icon, dlab, dlabL, monthYear, couple, LANG, TODAY } from "../../core.js";
 import { hasFiles } from "../../details.js";
+import * as FR from "../../friends.js";
 
 /* Whose it is: with one person in the household, nothing is shared, so it is theirs */
 export function owner(x) { return x.p === null && !couple() && state.people[0] ? String(state.people[0].id) : x.p; }
@@ -32,7 +33,9 @@ export function txRow(x, opts) {
       (opts.date ? '<span class="tx-cd">' + esc(rowDate(x.d)) + "</span>" : "") +
       '<span class="tx-who">' + av(owner(x), "sm") + "<span>" + esc(pname(owner(x))) + '</span></span><span class="tx-cat' + (x.n ? "" : " same") + '">' + esc(x.c) + "</span>" +
       '<span class="tx-rtags">' + x.tags.map((g) => esc(g)).join(" ") + "</span></p></div>" +
-    '<span class="amt' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + f(v) + (part ? '<small class="of">' + esc(t("of {amount}", { amount: f(x.a) })) + "</small>" : "") + "</span></button>";
+    '<span class="amt' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + f(v) + (x.fsh ? '<small class="of">' + esc(t("of {amount} paid", { amount: f(x.paidc / 100) })) + "</small>"
+      : x.pf ? '<small class="of">' + esc(t("paid by {name}", { name: FR.name(x.pf) })) + "</small>"
+      : part ? '<small class="of">' + esc(t("of {amount}", { amount: f(x.a) })) + "</small>" : "") + "</span></button>";
 }
 
 /* The flat list of what is drawn: month headers (across months), day headers, rows.

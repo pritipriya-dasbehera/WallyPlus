@@ -14,6 +14,7 @@ export const S = {
   type: "all",          // all | expense | income
   cats: new Set(),      // category names picked
   shared: false,        // Shared only
+  fr: false,            // only what is shared with friends, or paid for by one
   acct: null,           // null: every account; "none": entries without one; or an account's id
   who: null,            // whose money this page shows, picked in Filter or by the address (?person=1, or all): as the person switch does, but only here
   sort: "date",         // date (newest first, by day) | amount (largest first, one flat list)
@@ -27,7 +28,7 @@ export const S = {
 };
 export function resetView() {
   Object.assign(S, {
-    mode: defaultPeriod(), ym: ym(TODAY), y: +TODAY.slice(0, 4), custom: null, searchAll: true, q: "", type: "all", cats: new Set(), shared: false, acct: null, who: null, sort: "date",
+    mode: defaultPeriod(), ym: ym(TODAY), y: +TODAY.slice(0, 4), custom: null, searchAll: true, q: "", type: "all", cats: new Set(), shared: false, fr: false, acct: null, who: null, sort: "date",
     day: null, view: "list", calDay: null, sel: null, open: false, selMode: false, picked: new Set(),
   });
 }
@@ -164,8 +165,9 @@ export function txFiltered(R, P, ignoreDay) {
     if (x.d < a) break; // the ledger is newest first
     if (day && x.d !== day) continue;
     if (S.shared && x.p !== null) continue;
+    if (S.fr && !x.fsh && !x.pf) continue;
     if (S.acct !== null && (S.acct === "none" ? x.acct : x.acct !== S.acct)) continue;
-    if (sc !== "all" && !amt(x)) continue;
+    if (sc !== "all" && !amt(x) && !x.fsh) continue;   // a cost friends carried in full has no share of yours, but is still there
     if (S.type !== "all" && x.type !== S.type) continue;
     if (hasCats && !cats.has(x.c)) continue;
     if (P.min !== null && x.a < P.min) continue;
@@ -183,7 +185,7 @@ export function txFiltered(R, P, ignoreDay) {
 export function bySize(list) { return list.map((x, i) => [amt(x), i, x]).sort((p, q) => q[0] - p[0] || p[1] - q[1]).map((p) => p[2]); }
 
 /* Is anything narrowing the list besides the range? */
-export function filtering() { return !!(S.q.trim() || S.cats.size || S.shared || S.acct !== null || S.who || S.type !== "all" || S.day); }
+export function filtering() { return !!(S.q.trim() || S.cats.size || S.shared || S.fr || S.acct !== null || S.who || S.type !== "all" || S.day); }
 
 /* ---------- the address ---------- */
 export function fromQuery(q) {
@@ -214,6 +216,7 @@ export function fromQuery(q) {
   q.getAll("cat").forEach((c) => c && S.cats.add(c));
   if (q.get("type") === "expense" || q.get("type") === "income") S.type = q.get("type");
   if (q.get("shared") === "1") S.shared = true;
+  if (q.get("friends") === "1") S.fr = true;
   // An account's id, or none for entries without one (an id that is not known shows nothing: the filter says so)
   if (q.get("acct") === "none" || /^[0-9a-f]{32}$/.test(q.get("acct") || "")) S.acct = q.get("acct");
   if (q.get("person") === "all" || person(q.get("person"))) S.who = String(q.get("person"));
@@ -256,6 +259,7 @@ export function toQuery() {
   S.cats.forEach((c) => q.append("cat", c));
   if (S.type !== "all") q.set("type", S.type);
   if (S.shared) q.set("shared", "1");
+  if (S.fr) q.set("friends", "1");
   if (S.acct !== null) q.set("acct", S.acct);
   if (S.who) q.set("person", S.who);
   if (S.sort !== "date" && S.view !== "cal") q.set("sort", S.sort);

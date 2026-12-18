@@ -9,11 +9,13 @@ from sqlmodel import Session, select, func, or_, desc
 from ..database import get_session
 from ..models.accounts import (
     Account, AccountCreate, AccountUpdate, AccountPublic,
-    Transfer, TransferCreate, TransferUpdate, TransferRestore, TransferPublic,
+    Transfer, TransferCreate, TransferUpdate, TransferRestore, TransferPublic, sides_problem,
 )
+from ..models.friends import Friend
 from ..models.recurring_transactions import RecurringTransaction
 from ..models.transactions import Transaction
 from ..services import entries
+from ..services import friends as friend_service
 from ..util import today as household_today
 from .auth import Actor, check_login
 
@@ -119,10 +121,16 @@ def delete_account(account_id: str, db: Annotated[Session, Depends(get_session)]
 
 # ---------- transfers ----------
 def _sides(db: Session, data: dict):
+    problem = sides_problem(data)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     for key in ("from_account", "to_account"):
-        if not db.get(Account, data[key]):
+        if data.get(key) and not db.get(Account, data[key]):
             raise HTTPException(status_code=400, detail="This account does not exist.")
-    if data["from_account"] == data["to_account"]:
+    for key in ("from_friend", "to_friend"):
+        if data.get(key) and not db.get(Friend, data[key]):
+            raise HTTPException(status_code=400, detail="This friend does not exist.")
+    if data.get("from_account") and data["from_account"] == data.get("to_account"):
         raise HTTPException(status_code=400, detail="A transfer goes from one account to another.")
     entries.check_note(data.get("note"))
 
@@ -131,7 +139,7 @@ def read_transfers(db: Annotated[Session, Depends(get_session)]):
     """Newest first"""
     return db.exec(select(Transfer).order_by(desc(Transfer.date), desc(Transfer.created_date), Transfer.id)).all()
 
-@router.post("/transfers", response_model=TransferPublic)
+@router.post("/transfers", response_model=TransferPublic, dependencies=[Depends(friend_service.friend_lock)])
 def create_transfer(body: TransferCreate, db: Annotated[Session, Depends(get_session)], actor: Actor = Depends(check_login)):
     data = body.model_dump()
     _sides(db, data)
@@ -141,7 +149,7 @@ def create_transfer(body: TransferCreate, db: Annotated[Session, Depends(get_ses
     db.refresh(transfer)
     return transfer
 
-@router.post("/transfers/restore", response_model=list[TransferPublic])
+@router.post("/transfers/restore", response_model=list[TransferPublic], dependencies=[Depends(friend_service.friend_lock)])
 def restore_transfers(transfers: list[TransferRestore], db: Annotated[Session, Depends(get_session)]):
     """Undo a delete: put transfers back exactly as they were, with their ids."""
     rows = []
@@ -159,21 +167,27 @@ def restore_transfers(transfers: list[TransferRestore], db: Annotated[Session, D
         row = Transfer(**data)
         db.add(row)
         rows.append(row)
+    if rows:
+        db.flush()
+        friend_service.trim_after_restore(db, transfer_ids={r.id for r in rows})
     db.commit()
     for row in rows:
         db.refresh(row)
     return rows
 
-@router.put("/transfers/{transfer_id}", response_model=TransferPublic)
+@router.put("/transfers/{transfer_id}", response_model=TransferPublic, dependencies=[Depends(friend_service.friend_lock)])
 def update_transfer(transfer_id: str, body: TransferUpdate, db: Annotated[Session, Depends(get_session)]):
     transfer = db.get(Transfer, transfer_id)
     if not transfer:
         raise HTTPException(status_code=404, detail="This transfer does not exist.")
-    merged = {k: getattr(transfer, k) for k in ("date", "amount", "from_account", "to_account", "note")}
+    merged = {k: getattr(transfer, k) for k in ("date", "amount", "from_account", "to_account", "from_friend", "to_friend", "note")}
     merged.update(body.model_dump(exclude_unset=True))
     _sides(db, merged)
     transfer.sqlmodel_update(merged)
     db.add(transfer)
+    # A new amount or friend may no longer fit what the repayment was linked to: refused, with the links to change
+    db.flush()
+    friend_service.refuse_if_broken(db, transfer_ids={transfer.id})
     db.commit()
     db.refresh(transfer)
     return transfer

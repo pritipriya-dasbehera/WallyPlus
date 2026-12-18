@@ -6,6 +6,7 @@ import { state, t, tn, esc, pname, ds, dim, ym, ymAdd, TODAY, START, LANG, cc, c
 import { openDialog, closeDialog, seg, sw } from "../../ui.js";
 import { S, parseQ, withoutWords, lastDay } from "./query.js";
 import * as A from "../../accounts.js";
+import * as FR from "../../friends.js";
 
 /* ---------- Custom Range ---------- */
 const DAY = (s) => new Date(s + "T12:00:00");
@@ -84,7 +85,7 @@ export function openRangeSheet(apply) {
 /* ---------- Filter ---------- */
 export function filterCount(P) {
   P = P || parseQ(S.q);
-  return S.cats.size + (S.type !== "all" ? 1 : 0) + (S.who ? 1 : 0) + (S.shared ? 1 : 0) + (S.acct !== null ? 1 : 0) + (P.min !== null || P.max !== null ? 1 : 0) + (S.sort !== "date" ? 1 : 0);
+  return S.cats.size + (S.type !== "all" ? 1 : 0) + (S.who ? 1 : 0) + (S.shared ? 1 : 0) + (S.fr ? 1 : 0) + (S.acct !== null ? 1 : 0) + (P.min !== null || P.max !== null ? 1 : 0) + (S.sort !== "date" ? 1 : 0);
 }
 let fctx = null;
 function amounts() {
@@ -102,6 +103,8 @@ function filterBody(phone) {
     // Which account: one of them, or the entries that have none
     (A.any() ? '<div class="tx-flabel">' + esc(t("Account")) + '</div><div class="w-chips tx-fchips">' +
       [["none", t("No account")]].concat(state.accounts.filter((a) => !a.archived || S.acct === a.id).map((a) => [a.id, a.name])).map(([v, l]) => { const on = S.acct === v; return '<button type="button" class="w-chip' + (on ? " on" : "") + '" data-fa="' + esc(v) + '" aria-pressed="' + on + '">' + esc(l) + "</button>"; }).join("") + "</div>" : "") +
+    // Friends: what is shared with them, or what one paid for you
+    (FR.any() ? '<div class="tx-flabel">' + esc(t("Friends")) + '</div><div class="w-chips tx-fchips"><button type="button" class="w-chip' + (S.fr ? " on" : "") + '" data-ff="1" aria-pressed="' + S.fr + '">' + esc(t("Shared with friends")) + "</button></div>" : "") +
     '<div class="tx-flabel">' + esc(t("Amount")) + "</div>" + seg("tx-famt", am.map(([k, l]) => [k, l]), (am.find((x) => x[2]) || ["custom"])[0], t("Amount"), "tx-fseg") +
     '<div class="tx-flabel">' + esc(t("Sort by")) + "</div>" + seg("tx-fsort", [["date", t("Date")], ["amount", t("Amount")]], S.sort, t("Sort by"), "tx-fseg") +
     (couple() ? '<div class="tx-fshared"><span id="tx-fsl">' + esc(t("Shared only")) + "</span>" + sw("tx-fsw", S.shared, t("Shared only")) + "</div>" : "") +
@@ -122,11 +125,12 @@ function change(b, host, phone) {
   else if (b.closest("#tx-fwho")) fctx.setWho(b.dataset.v);
   else if (b.dataset.fc !== undefined) { const c = b.dataset.fc; if (S.cats.has(c)) S.cats.delete(c); else S.cats.add(c); }
   else if (b.dataset.fa !== undefined) S.acct = S.acct === b.dataset.fa ? null : b.dataset.fa;
+  else if (b.dataset.ff !== undefined) S.fr = !S.fr;
   else if (b.id === "tx-fsw") S.shared = !S.shared;
-  else if (b.dataset.f === "reset") { S.type = "all"; S.cats = new Set(); S.shared = false; S.acct = null; S.sort = "date"; fctx.setWho(null); fctx.setQ(""); }
+  else if (b.dataset.f === "reset") { S.type = "all"; S.cats = new Set(); S.shared = false; S.fr = false; S.acct = null; S.sort = "date"; fctx.setWho(null); fctx.setQ(""); }
   else return;
   S.sel = null;
-  const sel = b.id ? "#" + b.id : b.closest(".w-seg") ? "#" + b.closest(".w-seg").id + ' [data-v="' + b.dataset.v + '"]' : b.dataset.fc !== undefined ? '[data-fc="' + CSS.escape(b.dataset.fc) + '"]' : b.dataset.fa !== undefined ? '[data-fa="' + CSS.escape(b.dataset.fa) + '"]' : null;
+  const sel = b.id ? "#" + b.id : b.closest(".w-seg") ? "#" + b.closest(".w-seg").id + ' [data-v="' + b.dataset.v + '"]' : b.dataset.fc !== undefined ? '[data-fc="' + CSS.escape(b.dataset.fc) + '"]' : b.dataset.fa !== undefined ? '[data-fa="' + CSS.escape(b.dataset.fa) + '"]' : b.dataset.ff !== undefined ? "[data-ff]" : null;
   fctx.render();
   host.innerHTML = filterBody(phone);
   const again = (sel && host.querySelector(sel)) || host.querySelector('[data-f="reset"]') || host.querySelector("button");

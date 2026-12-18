@@ -1,0 +1,29 @@
+/* Friends: the list, one friend's history, the friend row of the add sheet and the repayment sheet's links.
+   Built on Accounts' page (accounts.css) and the Recurring summary. */
+.fr-tot{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.fr-tot .rec-big{font-size:var(--fs-title,28px)}
+.fr-row{grid-template-columns:40px minmax(0,1fr) auto}
+.fr-row .w-av,.fr-ent .w-av{width:40px;height:40px}
+.fr-page .w-amt.neg{color:var(--w-bad)}
+.fr-page .w-amt.pos{color:var(--w-good)}
+.fr-ent .w-amt small{display:block;font-size:var(--fs-cap);color:var(--w-ink3);font-weight:400}
+.fr-st{font-weight:500}
+.fr-st.settled{color:var(--w-good)}
+.fr-st.partly{color:var(--w-ink)}
+.fr-st.open{color:var(--w-ink2)}
+.tx-of{display:block}
+/* The add sheet: who it is shared with, and each one's part */
+.w-afr{display:contents}
+.w-afr[hidden]{display:none}
+.w-afrp{display:block}
+.w-afr .w-chip .w-av{width:18px;height:18px;font-size:10px;margin-inline-end:6px}
+.w-afr .w-chip{display:inline-flex;align-items:center}
+.w-afradd input{flex:1;min-width:0}
+/* The repayment sheet: the expenses it settles */
+.fr-links{display:grid;gap:8px;margin-top:12px}
+.fr-lk{display:grid;grid-template-columns:auto minmax(0,1fr) 96px;align-items:center;gap:12px}
+.fr-lk .k{display:block}
+.fr-lk .k small{display:block;font-size:var(--fs-cap);color:var(--w-ink3);font-weight:400}
+.fr-la{text-align:end}
+.fr-lkact{display:flex;gap:16px}
+@media (max-width:767px){.fr-tot{grid-template-columns:1fr}}

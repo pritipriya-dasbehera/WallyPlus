@@ -24,11 +24,16 @@ class TransactionBase(SQLModel):
     note: str = Field(default="")
     # The account it was paid from or into. None: no account (an id of accounts.Account)
     account_id: str | None = Field(default=None, index=True)
+    # Costs shared with friends: {friend_id: cents}, each above zero. `amount` is then the household's own share, and what
+    # was paid is amount + the sum of these. Expenses only.
+    friend_shares: dict[str, int] | None = Field(default=None, sa_column=Column(JSON))
+    # A friend paid for the user (an id of friends.Friend): `amount` is the user's share, and there is no account
+    paid_by_friend: str | None = Field(default=None, index=True)
 
     @model_validator(mode='after')
     def check_model(self):
-        # Check amount
-        if self.amount <= 0:
+        # Check amount. Zero is for a cost that was entirely for friends: only with friend_shares
+        if self.amount < 0 or (self.amount == 0 and not self.friend_shares):
             raise ValueError("amount must be positive")
         if self.amount >= Decimal("100000000"):
             raise ValueError("amount is too large")
@@ -72,6 +77,8 @@ class TransactionUpdate(SQLModel):
     paid_by: int | None = None
     note: str | None = None
     account_id: str | None = None
+    friend_shares: dict[str, int] | None = None
+    paid_by_friend: str | None = None
 
 class TransactionPublic(SQLModel):
     id: UUID
@@ -87,6 +94,8 @@ class TransactionPublic(SQLModel):
     paid_by: int | None
     note: str
     account_id: str | None
+    friend_shares: dict[str, int] | None
+    paid_by_friend: str | None
     created_by: int | None
     created_date: dt
     import_ref: str | None

@@ -94,7 +94,8 @@ export function payeeIndex() {
     const key = t.type + "\u0000" + t.n.toLowerCase();
     let x = m.get(key);
     if (!x) { x = { n: t.n, type: t.type, k: 0, k90: 0, tot: 0, as: [], ps: {}, tg: {}, last: t.d, c: t.c, cd: t.d }; m.set(key, x); }
-    x.k++; x.tot += t.a; x.as.push(t.a);
+    // What was paid, not the household's share of it: a payee's usual amount is typed as the whole
+    x.k++; x.tot += t.paidc / 100; x.as.push(t.paidc / 100);
     if (t.d >= since && !t.rec) x.k90++; // typed in lately, not added by a repeat rule
     if (t.d >= x.cd) { x.c = t.c; x.cd = t.d; } // the category it had last time, as in 1.x
     const pk = t.p === null ? "shared" : t.p;

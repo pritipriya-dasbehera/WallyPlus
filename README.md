@@ -24,6 +24,7 @@
 - **Recurring**: rent, subscriptions and salaries, added on their day. Price rises stand out.
 - **Budget**: a limit for the month, a category or the year, and what's left of it as you spend, with the bills still to come counted in.
 - **Accounts**: your bank, cash, cards and wallets, each with its balance. Pick the account on an expense or income, and move money between your own accounts as a transfer, which never counts as spending or income. Not available with encryption on.
+- **Friends**: share a cost with friends and only your own share counts as spending. Wally keeps one running balance per friend, so you see who owes whom. A repayment is a transfer, never income, and can be linked to the expenses it settles, in full or in part. Costs a friend paid for you are kept too. The CSV export is not a backup: a shared cost comes back as your share only, and friends and repayments are not in it. Not available with encryption on.
 - **Details**: every transaction and transfer has a Wally code (such as `W-3F9A12C4`) and can carry bank or UPI references, a longer note, bills and photos, and links to related entries. Photos are shrunk on your phone before they are sent; PDF bills are kept as they are. Searching finds an entry by its code or any reference. Not available with encryption on.
 - **A household**: each person's own spending, and shared costs split evenly, by income or by hand.
 - **Month in review**: a recap of last month, ready on the 1st.

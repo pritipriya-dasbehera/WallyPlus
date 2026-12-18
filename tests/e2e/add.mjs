@@ -697,7 +697,7 @@ check(await core(page, (c, id) => c.state.tx.some((x) => x.id === id), sentTx.id
 allowNetErrors = false;
 
 section("Dark, widths and screenshots");
-for (const [w, h, theme] of [[1440, 900, "dark"], [900, 900, "light"], [1100, 800, "light"]]) {
+for (const [w, h, theme] of [[1440, 900, "dark"], [900, 900, "light"], [1100, 850, "light"]]) {
   const p = await newPage({ width: w, height: h, theme });
   await open(p);
   await p.keyboard.type("90");

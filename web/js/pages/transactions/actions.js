@@ -4,6 +4,7 @@ import { state, t, tn, esc, f, GET, PUT, POST, DEL, toApi, upsertTx, removeTx, r
 import { toast, errorToast, confirmDialog } from "../../ui.js";
 import { refresh } from "../../shell.js";
 import * as A from "../../accounts.js";
+import * as FR from "../../friends.js";
 
 /* Run async jobs a few at a time */
 async function pool(items, size, fn) {
@@ -24,9 +25,15 @@ async function restoreBodies(list) {
     created_by: x.cb === null || x.cb === undefined ? null : Number(x.cb), import_ref: refs[x.id] || null,
   }));
 }
-async function restore(bodies, selectId) {
+/* What repayments were linked to is in force only while the expense exists: read again after it is deleted or comes back */
+const relink = () => (FR.enabled() ? FR.reload().catch(() => { /* the next load has it */ }) : null);
+async function restore(bodies, selectId, before = 0) {
   upsertTx(await POST("/transactions/restore", bodies));
+  await relink();
   refresh({ restored: selectId || true });
+  // Links that no longer fit what came back are dropped by the server: say so
+  // Said in place of "Undone": a toast of its own would be covered by that one
+  return FR.droppedNote(before - FR.linksIn(bodies.map((b) => b.id)));
 }
 
 /* One transaction deletes straight away, with Undo. onUndo(id) runs after it is back. */
@@ -37,15 +44,17 @@ export async function deleteTx(x, onUndo) {
     dequeue(x.gr || x.id);
     removeTx([x.id]);
     refresh({ deleted: [x.id] });
-    toast(t("Deleted {name}, {amount}", { name: x.n || x.c, amount: f(x.a) }));
+    toast(t("Deleted {name}, {amount}", { name: x.n || x.c, amount: f(x.paidc / 100) }));
     return;
   }
   try {
     const bodies = await restoreBodies([x]);
+    const before = FR.linksIn([x.id]);
     await DEL("/transactions/" + x.id);
     removeTx([x.id]);
+    await relink();
     refresh({ deleted: [x.id] });
-    toast(t("Deleted {name}, {amount}", { name: x.n || x.c, amount: f(x.a) }), async () => { await restore(bodies, x.id); if (onUndo) onUndo(x.id); });
+    toast(t("Deleted {name}, {amount}", { name: x.n || x.c, amount: f(x.paidc / 100) }), async () => { const said = await restore(bodies, x.id, before); if (onUndo) onUndo(x.id); return said; });
   } catch (e) { errorToast(e); }
 }
 
@@ -54,7 +63,7 @@ export async function bulkDelete(list) {
   list = list.filter((x) => !x.pending);  // waiting to send: changed from the add sheet
   if (!list.length) return false;
   if (list.length > 1) {
-    const total = list.reduce((s, x) => s + x.a, 0);
+    const total = list.reduce((s, x) => s + x.paidc / 100, 0);
     const ok = await confirmDialog(esc(tn(list.length, "Delete {n} transaction?", "Delete {n} transactions?")),
       esc(t("{amount} in total. You can undo for a few seconds afterwards.", { amount: f(total) })), esc(t("Delete {n}", { n: list.length })), true, '<span class="w-alead red">' + icon("trash") + "</span>");
     if (!ok) return false;
@@ -62,10 +71,12 @@ export async function bulkDelete(list) {
   try {
     const bodies = await restoreBodies(list);
     const ids = list.map((x) => x.id);
+    const before = FR.linksIn(ids);
     await POST("/transactions/bulk", { ids, action: "delete" });
     removeTx(ids);
+    await relink();
     refresh({ deleted: ids });
-    toast(tn(list.length, "Deleted {n} transaction", "Deleted {n} transactions"), () => restore(bodies));
+    toast(tn(list.length, "Deleted {n} transaction", "Deleted {n} transactions"), () => restore(bodies, undefined, before));
     return true;
   } catch (e) { errorToast(e); return false; }
 }
@@ -135,6 +146,8 @@ export async function bulkAccount(list, id) {
 
 /* ---------- CSV ---------- */
 const COLUMNS = ["date", "name", "category", "amount", "type", "tags", "person", "paid_by", "shares", "note"];
+/* With friends: what was paid in all, what each friend owes of it, and the friend who paid. amount stays the household's own share */
+const FRIEND_COLUMNS = ["paid", "friends", "paid_by_friend"];
 function cell(v) {
   let s = String(v == null ? "" : v);
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // a spreadsheet must not run it as a formula
@@ -142,14 +155,16 @@ function cell(v) {
 }
 export function csvOf(list) {
   // An account column, with the account's name, when accounts are kept
-  const withAccount = A.enabled(), columns = withAccount ? COLUMNS.concat("account") : COLUMNS;
+  const withAccount = A.enabled(), withFriends = FR.enabled() && state.friends.length > 0;
+  const columns = COLUMNS.concat(withAccount ? ["account"] : [], withFriends ? FRIEND_COLUMNS : []);
   const lines = [columns.join(",")];
   for (const x of list) {
     const shares = x.shc ? Object.entries(x.shc).map(([k, c]) => pname(k) + " " + (c / 100).toFixed(2)).join("; ") : "";
     lines.push([
       x.d, x.n, x.c, x.a.toFixed(2), x.type, x.tags.join(" "), x.p === null ? "Shared" : pname(x.p),
       x.p === null && x.by !== null && person(x.by) ? pname(x.by) : "", shares, x.note,
-    ].concat(withAccount ? [x.acct && A.account(x.acct) ? A.name(x.acct) : ""] : []).map(cell).join(","));
+    ].concat(withAccount ? [x.acct && A.account(x.acct) ? A.name(x.acct) : ""] : [],
+      withFriends ? [(x.paidc / 100).toFixed(2), x.fsh ? Object.entries(x.fsh).map(([k, c]) => FR.name(k) + " " + (c / 100).toFixed(2)).join("; ") : "", x.pf ? FR.name(x.pf) : ""] : []).map(cell).join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }

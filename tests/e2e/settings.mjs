@@ -477,7 +477,7 @@ const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data
 const csv = readFileSync(await dl.path(), "utf8").replace(/^﻿/, "");
 const lines = csv.trim().split(/\r?\n/);
 const nTx = (await api("GET", "/ledger")).data.rows.length;
-ok(lines[0] === "date,name,category,amount,type,tags,person,paid_by,shares,note,account", "export header");
+ok(lines[0] === "date,name,category,amount,type,tags,person,paid_by,shares,note,account,paid,friends,paid_by_friend", "export header");
 // A note can have line breaks (inside quotes), so records are counted, not lines
 const records = csv.trim().split("").reduce((r, c) => (c === '"' ? { ...r, q: !r.q } : c === "\n" && !r.q ? { ...r, n: r.n + 1 } : r), { n: 1, q: false }).n;
 ok(records - 1 === nTx, "export has every transaction (" + nTx + ")", [records - 1, lines.length - 1]);

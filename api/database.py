@@ -46,7 +46,7 @@ STATE = {"read_only": None, "vault": None}
 
 def import_models():
     # Every table must be registered before create_all
-    from .models import app, people, api_keys, transactions, recurring_transactions, categories, tags, currency, money, vault, budget, accounts, details  # noqa: F401
+    from .models import app, people, api_keys, transactions, recurring_transactions, categories, tags, currency, money, vault, budget, accounts, details, friends  # noqa: F401
 
 def create_db_and_tables():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -153,6 +153,10 @@ def _add_columns():
         _add_column(conn, "transaction", "account_id", "account_id VARCHAR")
         _add_column(conn, "recurringtransaction", "account_id", "account_id VARCHAR")
         conn.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_transaction_account_id ON "transaction" (account_id)')
+        # Friends (2.6): costs shared with friends, and costs a friend paid for the user
+        _add_column(conn, "transaction", "friend_shares", "friend_shares JSON")
+        _add_column(conn, "transaction", "paid_by_friend", "paid_by_friend VARCHAR")
+        conn.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_transaction_paid_by_friend ON "transaction" (paid_by_friend)')
 
 def _keep_avatar_colors(conn):
     """Avatars used to take their color from their place in the list; keep each person's for good."""
