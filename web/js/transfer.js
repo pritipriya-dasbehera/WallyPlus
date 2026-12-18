@@ -9,6 +9,7 @@ import { openDialog, closeDialog, dialogError, toast } from "./ui.js";
 import { refresh } from "./shell.js";
 import { active, upsertTransfer, removeTransfer, lastHere, name, parseMoney } from "./accounts.js";
 import { pickRow, syncPicks } from "./add/phone.js";
+import * as D from "./details.js";
 
 const bodyOf = (m) => ({ date: m.date, amount: m.amount, from_account: m.from_account, to_account: m.to_account, note: m.note || "" });
 
@@ -32,10 +33,11 @@ export function openTransfer(o) {
       pickRow("", "tr-from", "lbl-trf", t("From"), false, opts(from)) + pickRow("", "tr-to", "lbl-trt", t("To"), false, opts(to)) +
       '<button type="button" class="w-gr acc" id="tr-swap">' + icon("swap") + '<span class="k">' + t("Swap From and To") + "</span></button>" +
       '<label class="w-gr"><span class="k" id="lbl-trd">' + t("Date") + '</span><input type="date" id="tr-date" class="w-adate" aria-labelledby="lbl-trd" value="' + esc(edit ? edit.date : o.date || TODAY) + '"></label>' +
-      '<label class="w-gr"><input id="tr-note" autocomplete="off" placeholder="' + esc(t("Note")) + '" aria-label="' + esc(t("Note")) + '" value="' + esc(edit ? edit.note : o.note || "") + '"></label></div>' +
+      '<label class="w-gr"><textarea id="tr-note" rows="1" data-grow maxlength="5000" autocomplete="off" placeholder="' + esc(t("Note")) + '" aria-label="' + esc(t("Note")) + '">' + esc(edit ? edit.note : o.note || "") + "</textarea></label></div>" +
       '<p class="w-glf" id="tr-read" aria-live="polite"></p>' +
       '<p class="w-err w-glf" id="tr-err" hidden role="alert"></p>' +
       '<p class="w-glf">' + esc(t("A transfer is not spending or income. It only moves money between your accounts.")) + "</p>" +
+      (edit ? D.block("transfer", edit.id) : D.enabled() ? '<p class="w-glf">' + esc(t("References, bills and links can be added after saving.")) + "</p>" : "") +
       (edit ? '<div class="w-gl"><button type="button" class="w-gr red" id="tr-del">' + t("Delete transfer") + "</button></div>" : ""),
     onOpen: (root) => {
       const ok = root.querySelector("[data-dlg-ok]"), amt = root.querySelector("#tr-amt"), err = root.querySelector("#tr-err");

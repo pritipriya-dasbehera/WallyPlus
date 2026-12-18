@@ -177,6 +177,9 @@ function exportGroup() {
   return group(t("Export"), [
     gi(ico("download"), t("Export everything"), t("CSV with date, name, category, amount, type, tags, person, paid by, shares, note and account. Imports back into Wally."),
       '<button type="button" class="w-btn ghost" data-act="export" data-k="export"' + (state.tx.length ? "" : " disabled") + ">" + t("Export CSV") + "</button>"),
+    // The nightly backup holds the database only: this one also holds every attached bill and photo
+    gi(ico("database"), t("Full backup"), t("The database and every attached bill and photo, as one ZIP. To restore it, stop Wally, unzip it into the data folder and start Wally again."),
+      '<a class="w-btn ghost" href="/api/backups/full" download>' + t("Download ZIP") + "</a>"),
   ]);
 }
 

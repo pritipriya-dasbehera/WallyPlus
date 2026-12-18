@@ -13,6 +13,7 @@ from ..models.accounts import (
 )
 from ..models.recurring_transactions import RecurringTransaction
 from ..models.transactions import Transaction
+from ..services import entries
 from ..util import today as household_today
 from .auth import Actor, check_login
 
@@ -123,6 +124,7 @@ def _sides(db: Session, data: dict):
             raise HTTPException(status_code=400, detail="This account does not exist.")
     if data["from_account"] == data["to_account"]:
         raise HTTPException(status_code=400, detail="A transfer goes from one account to another.")
+    entries.check_note(data.get("note"))
 
 @router.get("/transfers", response_model=list[TransferPublic])
 def read_transfers(db: Annotated[Session, Depends(get_session)]):
@@ -144,9 +146,13 @@ def restore_transfers(transfers: list[TransferRestore], db: Annotated[Session, D
     """Undo a delete: put transfers back exactly as they were, with their ids."""
     rows = []
     for item in transfers:
-        if db.get(Transfer, item.id):
+        nid = entries.norm_id(item.id)
+        if not nid:
+            raise HTTPException(status_code=422, detail="A transfer id has 32 letters and digits (0 to 9, a to f).")
+        if db.get(Transfer, nid):
             continue
         data = item.model_dump()
+        data["id"] = nid
         if data.get("created_date") is None:
             data.pop("created_date", None)
         _sides(db, data)

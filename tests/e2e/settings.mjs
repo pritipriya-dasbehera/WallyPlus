@@ -478,7 +478,9 @@ const csv = readFileSync(await dl.path(), "utf8").replace(/^﻿/, "");
 const lines = csv.trim().split(/\r?\n/);
 const nTx = (await api("GET", "/ledger")).data.rows.length;
 ok(lines[0] === "date,name,category,amount,type,tags,person,paid_by,shares,note,account", "export header");
-ok(lines.length - 1 === nTx, "export has every transaction (" + nTx + ")");
+// A note can have line breaks (inside quotes), so records are counted, not lines
+const records = csv.trim().split("").reduce((r, c) => (c === '"' ? { ...r, q: !r.q } : c === "\n" && !r.q ? { ...r, n: r.n + 1 } : r), { n: 1, q: false }).n;
+ok(records - 1 === nTx, "export has every transaction (" + nTx + ")", [records - 1, lines.length - 1]);
 ok(/^wally-\d{4}-\d\d-\d\d\.csv$/.test(dl.suggestedFilename()), "export file name");
 ok(lines.some((l) => /Piano lesson,Education,45\.00,expense,"music,kids"/.test(l)), "tags are written as v1 does");
 ok(lines.some((l) => /,shared,(Alex|Ana),Alex:\d+\.\d\d;Ana:\d+\.\d\d,/.test(l)), "shared rows carry payer and shares");

@@ -32,7 +32,7 @@ PAUSE_SECONDS = int(os.getenv("WALLY_PAUSE_SECONDS", "120"))
 # Copied to the new file either way: who is here, how they sign in, the household's settings
 KEEP = ["person", "sessiontoken", "appconfig", "currency"]
 # The household's data in the clear
-# (account and transfer are not here: encryption is refused while they hold anything, see encryption_blockers)
+# (account, transfer, reference, attachment and entrylink are not here: encryption is refused while they hold anything, see encryption_blockers)
 PLAIN = ["transaction", "recurringtransaction", "category", "categorycolor", "categoryicon", "tag", "tagicon", "importrule", "budget"]
 VAULT_CONFIG = ("VAULT_ID", "VAULT_SEQ", "VAULT_FLOOR")
 
@@ -133,6 +133,7 @@ def encryption_blockers(db: Session | None = None) -> list[str]:
     and any newer column in use, is listed here. Each stage that adds data adds its reasons."""
     from sqlalchemy import func
     from ..models.accounts import Account, Transfer
+    from ..models.details import Attachment, EntryLink, Reference
     from ..models.recurring_transactions import RecurringTransaction
     from ..models.transactions import Transaction
     own = db is None
@@ -149,6 +150,19 @@ def encryption_blockers(db: Session | None = None) -> list[str]:
             out.append(f"{transfers} transfer{'s' if transfers != 1 else ''} between accounts would be lost")
         if tagged or ruled:
             out.append("the account chosen for your transactions and recurring bills would be lost")
+        # Details (2.6): references, bills and photos, and links between entries
+        # Only what is visible counts: rows of deleted entries wait for the 30-day clean-up and are not shown
+        from .entries import live_targets
+        live = live_targets(db)
+        refs = sum(1 for r in db.exec(select(Reference)).all() if r.target_id in live.get(r.target_kind, ()))
+        files = sum(1 for a in db.exec(select(Attachment)).all() if not a.removed and a.target_id in live.get(a.target_kind, ()))
+        links = sum(1 for k in db.exec(select(EntryLink)).all() if k.a_id in live.get(k.a_kind, ()) and k.b_id in live.get(k.b_kind, ()))
+        if refs:
+            out.append(f"{refs} reference{'s' if refs != 1 else ''} on your entries would be lost")
+        if files:
+            out.append(f"{files} attached bill{'s' if files != 1 else ''} or photo{'s' if files != 1 else ''} would be lost")
+        if links:
+            out.append(f"{links} link{'s' if links != 1 else ''} between entries would be lost")
         return out
     finally:
         if own:
@@ -160,7 +174,7 @@ def start(direction: str, person_id: int, person_name: str) -> dict:
     if direction == "on":
         reasons = encryption_blockers()
         if reasons:
-            raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts. Delete your accounts and transfers first, or keep encryption off.")
+            raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts or entry details (references, attachments, links). Delete them first, or keep encryption off.")
     check_expired()
     if current() or read_journal():
         raise HTTPException(status_code=409, detail="Wally is already being converted. Try again in a minute.")
@@ -181,7 +195,7 @@ def start(direction: str, person_id: int, person_name: str) -> dict:
         if direction == "on":
             reasons = encryption_blockers()
             if reasons:
-                raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts. Delete your accounts and transfers first, or keep encryption off.")
+                raise HTTPException(status_code=409, detail="Encryption can’t be turned on yet: " + "; ".join(reasons) + ". Encrypted households do not support accounts or entry details (references, attachments, links). Delete them first, or keep encryption off.")
         _build_next(direction)
     except Exception:
         abort()

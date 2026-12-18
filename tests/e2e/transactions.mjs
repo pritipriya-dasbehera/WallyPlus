@@ -623,6 +623,38 @@ async function perf() {
   // Select all and bulk delete a part, then undo
   await p.goto(BASE + "/transactions?q=bonpreu&mode=month", { waitUntil: "networkidle" }); await wait(p, 300);
   ok((await countN(p)) > 0, "a narrowed list");
+  await p.context().close();
+
+  // The link search of an entry's details, over the whole ledger: opening it and typing stay quick
+  section("Link search on 20,000 rows");
+  const q = await newPage();
+  await go(q, "/transactions?mode=all");
+  const mid = await q.evaluate(async () => { const c = await import("/js/core.js"); return c.state.tx[Math.floor(c.state.tx.length / 2)].id; });
+  await go(q, "/transactions?mode=all&id=" + mid);
+  await q.waitForSelector(".dx", { timeout: 8000 });
+  const found = await q.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const out = { open: 0, keys: [], counts: [] };
+    let t0 = performance.now();
+    document.querySelector('.dx [data-dx="find"]').click();
+    out.open = performance.now() - t0;
+    out.first = document.querySelectorAll("[data-dxfound] .dx-pick").length;
+    for (const s of ["m", "me", "mer", "merc", "merca", "mercad"]) {
+      const input = document.querySelector('[data-dxin="find"]');
+      t0 = performance.now();
+      input.value = s; input.dispatchEvent(new Event("input", { bubbles: true }));
+      // Until the list shows this word's results (it waits for the typing to pause)
+      while (performance.now() - t0 < 5000 && document.querySelector("[data-dxfound]").dataset.q !== s) await wait(10);
+      out.keys.push(performance.now() - t0);
+      out.counts.push(document.querySelectorAll("[data-dxfound] .dx-pick").length);
+    }
+    return out;
+  });
+  console.log("     link search: open " + found.open.toFixed(0) + " ms, keystrokes " + found.keys.map((x) => x.toFixed(0)).join(", ") + " ms");
+  ok(found.open < 800, "opening the link search takes under 0.8 s", found.open);
+  ok(Math.max(...found.keys) < 800, "each word is searched and shown in under 0.8 s", found.keys);
+  ok(found.counts.every((n) => n > 0 && n <= 8), "and it finds entries (at most 8 shown)", found.counts);
+  await q.context().close();
 }
 
 (async () => {

@@ -3,6 +3,7 @@
 Recurring bills and salaries are real rules, turned into transactions by the same engine
 that runs in production. Nothing is kept: the database is made fresh on every start.
 """
+import base64
 import random
 import calendar
 from datetime import date, timedelta
@@ -18,14 +19,70 @@ from .models.recurring_transactions import RecurringTransaction
 from .models.money import ImportRule
 from .models.budget import Budget
 from .models.accounts import Account, Transfer
+from .models.details import Attachment, EntryLink, Reference
 from .models.transactions import Transaction as Tx
 from .models.tags import Tag
+from .services import entries
 from .services.engine import run_all
 from .services.ledger import resolve_owner
 from .util import today as household_today
 
 def _money(value: float) -> Decimal:
     return Decimal(str(round(value, 2)))
+
+def _demo_png(width: int = 240, height: int = 160) -> bytes:
+    """A small invented picture (a striped receipt), made here so the demo needs no image file."""
+    import struct, zlib
+    rows = b"".join(b"\x00" + b"".join((b"\xf4\xf1\xe8" if (x // 6 + y // 5) % 2 else b"\xdd\xd6\xc4") if 20 < x < width - 20 and 14 < y < height - 14 else b"\xff\xff\xff" for x in range(width)) for y in range(height))
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+# A 96 x 64 JPEG of the same invented receipt, for its thumbnail (the browser makes real ones when a photo is uploaded)
+_DEMO_THUMB = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCABAAGADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD06iiuU1vSpLnVp5luIEDbeG3ZHygdhTVuoHV0Vwv9hzf8/Vt/4/8A/E0f2HN/z9W3/j//AMTTtHuLU7qiuF/sOb/n6tv/AB//AOJo/sOb/n6tv/H/AP4mi0e4andUVzmk2Vva2rR3VwC5ckeXnGMD1FXfL0//AJ7yfl/9aobKsa1FZPl6f/z3k/L/AOtR5en/APPeT8v/AK1K4WNaisyKOxEyFJpC24YBHU/lWnTTuIKpXEm2dh9h83p8+3rx9Ku1VmS8MpMMqKnYEf8A1qGCIPN/6hn/AI7/APWo83/qGf8Ajv8A9apPL1D/AJ7x/l/9ajy9Q/57x/l/9apGR+b/ANQz/wAd/wDrUeb/ANQz/wAd/wDrVJ5eof8APeP8v/rUeXqH/PeP8v8A61AEfm/9Qz/x3/61Hm/9Qz/x3/61SeXqH/PeP8v/AK1Hl6h/z3j/AC/+tQBH5v8A1DP/AB3/AOtR5v8A1DP/AB3/AOtUnl6h/wA94/y/+tR5eof894/y/wDrUANjkzKg/s/Z8w+bb09+lX6qJHfCRS80ZXIyAOo/KrdUgYVn3SWZuGM0rq/GQB7fStCqVxJtnYfYfN6fPt68fShgit5en/8APeT8v/rUeXp//PeT8v8A61S+b/1DP/Hf/rUeb/1DP/Hf/rVIyLy9P/57yfl/9ajy9P8A+e8n5f8A1ql83/qGf+O//Wo83/qGf+O//WoAi8vT/wDnvJ+X/wBajy9P/wCe8n5f/WqXzf8AqGf+O/8A1qPN/wCoZ/47/wDWoAi8vT/+e8n5f/Wo8vT/APnvJ+X/ANapfN/6hn/jv/1qPN/6hn/jv/1qAGxR2ImQpNIW3DAI6n8q06oRyZlQf2fs+YfNt6e/Sr9UhMKqzJeGUmGVFTsCP/rVaopiKXl6h/z3j/L/AOtR5eof894/y/8ArVdopWHcpeXqH/PeP8v/AK1Hl6h/z3j/AC/+tV2iiwXKXl6h/wA94/y/+tR5eof894/y/wDrVdoosFyl5eof894/y/8ArUeXqH/PeP8AL/61XaKLBcqJHfCRS80ZXIyAOo/KrdFFMR//2Q=="
+)
+
+def _demo_pdf() -> bytes:
+    """A one-page invented bill, as a minimal PDF."""
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+               None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    text = b"BT /F1 14 Tf 20 150 Td (Invented demo bill) Tj 0 -24 Td (Total 42.00) Tj ET"
+    objects[3] = b"<< /Length %d >>\nstream\n" % len(text) + text + b"\nendstream"
+    out, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, start)
+
+def _demo_details(db: Session, rng, today: date):
+    """References, a longer note, a link between two entries, and two attached bills, all invented."""
+    recent = db.exec(select(Tx).where(Tx.date <= today, Tx.type == "expense").order_by(Tx.date.desc(), Tx.created_date.desc()).limit(40)).all()
+    if len(recent) < 6:
+        return
+    big = [t for t in recent if t.amount >= 20]
+    pick = (big + recent)[:6]
+    db.add(Reference(target_kind="transaction", target_id=pick[0].id.hex, value="TXN-2041-8830", norm=entries.norm_ref("TXN-2041-8830"), label="Bank"))
+    db.add(Reference(target_kind="transaction", target_id=pick[0].id.hex, value="318204557712", norm="318204557712", label="UPI"))
+    db.add(Reference(target_kind="transaction", target_id=pick[1].id.hex, value="CHQ 004217", norm=entries.norm_ref("CHQ 004217"), label="Cheque"))
+    pick[1].note = "Paid on delivery.\nThe box was dented, so I asked for a replacement.\nSupport case 77-1204 is still open."
+    db.add(pick[1])
+    # Two entries of one order
+    db.add(EntryLink(a_kind="transaction", a_id=pick[2].id.hex, b_kind="transaction", b_id=pick[5].id.hex, note="Same order"))
+    for entry, name, data, mime in [(pick[3], "receipt.png", _demo_png(), "image/png"), (pick[4], "bill.pdf", _demo_pdf(), "application/pdf")]:
+        row = Attachment(target_kind="transaction", target_id=entry.id.hex, filename=name, mime=mime, size=len(data))
+        row.width, row.height = entries.image_size(data, mime)
+        path = entries.file_path(row.id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        if mime == "image/png":
+            path.with_name(path.name + ".thumb").write_bytes(_DEMO_THUMB)
+        db.add(row)
+    db.commit()
 
 def generate_demo():
     db_path = database.DB_PATH
@@ -196,5 +253,6 @@ def generate_demo():
                     db.add(Transfer(date=on, amount=Decimal(amount), from_account=source.id, to_account=target.id, note=note))
             month = (month + relativedelta(months=1)).replace(day=1)
         db.commit()
+        _demo_details(db, rng, today)
 
     print(f"✅ Demo database created in {db_path.resolve()}.")

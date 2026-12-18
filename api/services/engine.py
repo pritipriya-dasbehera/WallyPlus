@@ -129,6 +129,11 @@ async def scheduler():
                     run_all(db)
                 else:
                     nightly_backup(db)
+                    # Rows that lost their entry 30 days ago, and their files
+                    from .entries import sweep
+                    sweep(db)
+                    from .entries import clean_stray_files
+                    clean_stray_files(db)
         except Exception:
             log.exception("Scheduled job failed")
         await asyncio.sleep(1)

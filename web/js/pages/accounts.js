@@ -11,6 +11,7 @@ import { headActions, navigate, refresh } from "../shell.js";
 import { openDialog, closeDialog, dialogError, toast, errorToast, confirmDialog, empty, seg } from "../ui.js";
 import { openTransfer } from "../transfer.js";
 import * as A from "../accounts.js";
+import { hasFiles } from "../details.js";
 import { pickRow, syncPicks } from "../add/phone.js";
 
 const PAGE = 100;
@@ -106,13 +107,14 @@ function entry(e) {
   const pos = e.cents > 0;
   const after = e.run !== null ? bdi(esc(f(e.run / 100))) : e.included ? esc(t("Already included")) : e.upcoming ? esc(t("Upcoming")) : "";
   const amount = '<span class="w-amt amt' + (pos ? " pos" : "") + '">' + bdi((pos ? "+" : "") + esc(f(e.cents / 100))) + (after ? "<small>" + after + "</small>" : "") + "</span>";
+  const clip = (kind, id) => (hasFiles(kind, id) ? '<span class="tx-clip" role="img" aria-label="' + esc(t("Has bills or photos")) + '">' + icon("l-paperclip") + "</span>" : "");
   if (e.kind === "tx") {
     const x = e.x, ft = A.fromTo(x);
-    return '<button type="button" class="w-li ac-ent" data-ent="tx" data-id="' + esc(x.id) + '">' + tile(x.c) + "<div><h6>" + esc(x.n || x.c) + "</h6><p>" +
+    return '<button type="button" class="w-li ac-ent" data-ent="tx" data-id="' + esc(x.id) + '">' + tile(x.c) + "<div><h6>" + esc(x.n || x.c) + clip("transaction", x.id) + "</h6><p>" +
       esc(t("{from} → {to}", { from: ft.from, to: ft.to })) + "</p></div>" + amount + "</button>";
   }
   const s = A.transferSides(e.m);
-  return '<button type="button" class="w-li ac-ent" data-ent="transfer" data-id="' + esc(e.m.id) + '"><span class="w-ico ac-ico">' + icon("swap") + "</span><div><h6>" + esc(t("Transfer")) + (e.m.note ? " · " + esc(e.m.note) : "") +
+  return '<button type="button" class="w-li ac-ent" data-ent="transfer" data-id="' + esc(e.m.id) + '"><span class="w-ico ac-ico">' + icon("swap") + "</span><div><h6>" + esc(t("Transfer")) + (e.m.note ? " · " + esc(e.m.note) : "") + clip("transfer", e.m.id) +
     "</h6><p>" + esc(t("{from} → {to}", { from: s.from, to: s.to })) + "</p></div>" + amount + "</button>";
 }
 

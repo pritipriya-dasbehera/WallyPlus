@@ -9,6 +9,7 @@ from sqlalchemy import update, delete
 from ..database import get_session
 from ..models.transactions import Transaction
 from ..models.recurring_transactions import RecurringTransaction, RecurringTransactionCreate, RecurringTransactionUpdate, RecurringTransactionDelete, RecurringTransactionPublic
+from ..services import entries
 from ..services.engine import run_rule, next_date, dates_between, make_transaction
 from ..services.ledger import resolve_owner, clean_tags, clean_account, ensure_category, ensure_tags
 from ..util import today as household_today
@@ -33,6 +34,7 @@ def _get(db: Session, rule_id: UUID) -> RecurringTransaction:
 
 def _prepare(db: Session, data: dict, actor: Actor) -> dict:
     data["tags"] = clean_tags(data.get("tags"))
+    entries.check_note(data.get("note"))
     data = resolve_owner(db, data, actor.person_id)
     data = clean_account(db, data)
     ensure_category(db, data["category"])
@@ -101,6 +103,7 @@ def update_recurring_transaction(
     today = household_today(db)
     rule_id = str(rule.id)
     made = db.exec(select(Transaction.id).where(Transaction.recurringID == rule_id).limit(1)).first()
+    carry = {}
 
     if apply_to == "later" and made:
         if "startDate" in changes:
@@ -133,7 +136,9 @@ def update_recurring_transaction(
 
     if made and apply_to == "all":
         if schedule_changed:
-            # Different dates: make its past again from the new schedule
+            # Different dates: make its past again from the new schedule. What hangs off each charge
+            # (references, bills, links) moves to the new charge of the same date, when there is one.
+            carry = {t.date: t.id.hex for t in db.exec(select(Transaction).where(Transaction.recurringID == rule_id)).all()}
             db.exec(delete(Transaction).where(Transaction.recurringID == rule_id))
             rule.last_run = None
         else:
@@ -145,6 +150,11 @@ def update_recurring_transaction(
         rule.last_run = None
 
     run_rule(db, rule, today)
+    if carry:
+        db.flush()
+        for row in db.exec(select(Transaction).where(Transaction.recurringID == rule_id)).all():
+            if row.date in carry:
+                entries.move_details(db, [carry[row.date]], row.id.hex)
     db.commit()
     db.refresh(rule)
     return rule

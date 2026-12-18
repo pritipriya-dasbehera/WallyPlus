@@ -13,6 +13,8 @@ from ..models.transactions import Transaction, TransactionCreate, TransactionUpd
 from ..models.people import Person
 from ..models.money import ImportRule
 from ..models.accounts import Account
+from ..models.details import Reference
+from ..services import entries
 from ..services.ledger import resolve_owner, clean_tags, clean_account, ensure_category, ensure_tags, people_ids
 from ..util import today as household_today, to_cents
 from .auth import Actor, check_login, flag
@@ -37,6 +39,7 @@ def prepare(db: Session, data: dict, actor: Actor, ids: list[int] | None = None)
     """Clean and complete a transaction before saving: tags, category, owner and shares."""
     data["tags"] = clean_tags(data.get("tags"))
     data["category"] = (data.get("category") or "").strip()
+    entries.check_note(data.get("note"))
     if not data["category"]:
         raise HTTPException(status_code=400, detail="Pick a category.")
     data = resolve_owner(db, data, actor.person_id, ids)
@@ -258,6 +261,11 @@ def search_transactions(
     names = {p.id: p.name.lower() for p in db.exec(select(Person)).all()}
     words = [w.lower() for w in text if w.strip()]
     wanted_tags = [t.lower().lstrip("#") for t in tags if t.strip("# ")]
+    # A transaction is also found by its Wally code or by any of its references
+    refs: dict[str, list[str]] = {}
+    if words:
+        for r in db.exec(select(Reference).where(Reference.target_kind == "transaction")).all():
+            refs.setdefault(r.target_id, []).append(f"{r.value} {r.norm}".lower())
     out = []
     for t in db.exec(stmt).all():
         tx_tags = [g.lower() for g in (t.tags or [])]
@@ -265,7 +273,7 @@ def search_transactions(
             continue
         if words:
             who = names.get(t.person_id, "") if t.person_id is not None else "shared"
-            hay = " ".join([t.name, t.note or "", t.category, " ".join("#" + g for g in tx_tags), f"{t.amount:.2f}", who]).lower()
+            hay = " ".join([t.name, t.note or "", t.category, " ".join("#" + g for g in tx_tags), f"{t.amount:.2f}", who, entries.wally_code(t.id.hex).lower(), *refs.get(t.id.hex, [])]).lower()
             if any(w not in hay for w in words):
                 continue
         out.append(t)

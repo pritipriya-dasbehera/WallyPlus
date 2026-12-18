@@ -1,5 +1,6 @@
 /* Transactions: what is shown. The view state, the search language, the range and the filter.
    Nothing here touches the page; it only works out which transactions to show. */
+import * as D from "../../details.js";
 import { state, t, F, LANG, defaultPeriod, ds, dim, ym, pad, TODAY, START, dlab, monthYear, amt, pname, person, parseAmt, f, fold } from "../../core.js";
 
 /* The view state. It lives as long as the app does; mount() resets it from the address. */
@@ -148,7 +149,7 @@ function hay(x) {
   let h = HAY.get(x);
   if (!h || h.g !== HAYGEN) {
     const a = x.a.toFixed(2);
-    h = { g: HAYGEN, s: fold([x.n, x.c, x.tags.join(" "), a, a.replace(".", ","), pname(x.p), x.note].join(" ")) };
+    h = { g: HAYGEN, s: fold([x.n, x.c, x.tags.join(" "), a, a.replace(".", ","), pname(x.p), x.note, D.searchText("transaction", x.id)].join(" ")) };
     HAY.set(x, h);
   }
   return h.s;

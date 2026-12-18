@@ -1,6 +1,9 @@
 """Copies of the database: nightly, by hand, and before an upgrade or a restore."""
 import re
+import shutil
 import sqlite3
+import tempfile
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from fastapi import HTTPException
@@ -49,7 +52,7 @@ def backup_path(name: str) -> Path:
         raise HTTPException(status_code=404, detail="This backup does not exist.")
     return path
 
-PLAIN_TABLES = ("transaction", "recurringtransaction", "category", "categorycolor", "categoryicon", "tag", "tagicon", "importrule", "budget", "account", "transfer")
+PLAIN_TABLES = ("transaction", "recurringtransaction", "category", "categorycolor", "categoryicon", "tag", "tagicon", "importrule", "budget", "account", "transfer", "reference", "attachment", "entrylink")
 
 def plain_rows(path: Path) -> int:
     """How many rows of the household's data a database file holds in the clear."""
@@ -89,3 +92,42 @@ def restore(path: Path) -> dict:
     # An older backup is brought up to date the same way an upgrade is
     database.migrate_db()
     return {"restored": path.name, "previous": safety["name"]}
+
+class _Sink:
+    """What a ZIP is written to: it keeps what was written until the stream takes it (no seeking, so
+    zipfile writes sizes after each file and the archive can be sent while it is made)."""
+    def __init__(self):
+        self.buffer, self.at = bytearray(), 0
+    def write(self, data):
+        self.buffer += data
+        self.at += len(data)
+        return len(data)
+    def tell(self):
+        return self.at
+    def flush(self):
+        pass
+    def take(self) -> bytes:
+        out, self.buffer = bytes(self.buffer), bytearray()
+        return out
+
+def full_backup_stream():
+    """A ZIP of a consistent copy of the database (wally.db) and every attachment, made piece by piece:
+    nothing is built in memory. The database is copied first: every attachment it names is already a file."""
+    from .entries import full_backup_files
+    folder = Path(tempfile.mkdtemp(prefix="full-backup-", dir=database.DATA_DIR))
+    try:
+        copy = folder / "wally.db"
+        database.copy_database(database.DB_PATH, copy)
+        sink = _Sink()
+        with zipfile.ZipFile(sink, "w") as archive:
+            for path, name in full_backup_files(copy):
+                # Photos and PDFs are compressed already; the database is not
+                info = zipfile.ZipInfo.from_file(path, name)
+                info.compress_type = zipfile.ZIP_DEFLATED if name == "wally.db" else zipfile.ZIP_STORED
+                with path.open("rb") as source, archive.open(info, "w", force_zip64=True) as target:
+                    while chunk := source.read(1024 * 1024):
+                        target.write(chunk)
+                        yield sink.take()
+        yield sink.take()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)

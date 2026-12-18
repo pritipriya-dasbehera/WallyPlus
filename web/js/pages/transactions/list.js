@@ -1,7 +1,8 @@
 /* Transactions: the list. Rows grouped by day (and by month across several months).
    Up to 500 rows it is plain HTML with sticky day headers; past that only the rows on screen are
    drawn, so 20,000 rows scroll as smoothly as 20. */
-import { state, t, esc, f, amt, av, pname, tile, dlab, dlabL, monthYear, couple, LANG, TODAY } from "../../core.js";
+import { state, t, esc, f, amt, av, pname, tile, icon, dlab, dlabL, monthYear, couple, LANG, TODAY } from "../../core.js";
+import { hasFiles } from "../../details.js";
 
 /* Whose it is: with one person in the household, nothing is shared, so it is theirs */
 export function owner(x) { return x.p === null && !couple() && state.people[0] ? String(state.people[0].id) : x.p; }
@@ -26,6 +27,7 @@ export function txRow(x, opts) {
     (check ? '<span class="w-cb' + (opts.check ? " on" : "") + '" aria-hidden="true"></span>' : "") + tile(x.c) +
     '<div class="tx-rm"><h6><span class="tx-nm">' + esc(name) + "</span>" +
       (x.rec ? '<svg class="i tx-rec" role="img" aria-label="' + esc(t("Recurring")) + '"><use href="#i-repeat"/></svg>' : "") +
+      (hasFiles("transaction", x.id) ? '<span class="tx-clip" role="img" aria-label="' + esc(t("Has bills or photos")) + '">' + icon("l-paperclip") + "</span>" : "") +
       (x.pending ? '<span class="w-ht tx-wait">' + esc(t("Waiting to send")) + "</span>" : "") + "</h6><p>" +
       (opts.date ? '<span class="tx-cd">' + esc(rowDate(x.d)) + "</span>" : "") +
       '<span class="tx-who">' + av(owner(x), "sm") + "<span>" + esc(pname(owner(x))) + '</span></span><span class="tx-cat' + (x.n ? "" : " same") + '">' + esc(x.c) + "</span>" +

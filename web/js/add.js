@@ -14,7 +14,7 @@ import {
   icon, tile, cat, cc, av, pname, person, couple, symbol, decSep, upsertTx, removeTx, toApi, fromRule, reloadRules, reloadLedger,
   LANG, fold,
 } from "./core.js";
-import { toast, openDialog, trapFocus, hideTip, dialogOpen, holdPage } from "./ui.js";
+import { toast, openDialog, confirmDialog, trapFocus, hideTip, dialogOpen, holdPage } from "./ui.js";
 import { refresh } from "./shell.js";
 import { describe, nextOf } from "./sched.js";
 import { afterAdding } from "./budget.js";
@@ -24,6 +24,7 @@ import { fqOf, formRule, nextText, notesHtml, lc1, shortLabel, clampInt, withYea
 import { isPhone, typeSeg, catBox, press, pickList, freqCells, KEYPAD, chev, pickRow, syncPicks, phoneAmount, repeatPage, catPage, splitPage } from "./add/phone.js";
 import { calHtml, calKey, monthStep } from "./add/datepick.js";
 import * as A from "./accounts.js";
+import * as D from "./details.js";
 
 export { flushQueue } from "./add/queue.js";
 
@@ -39,7 +40,7 @@ function keys() { return C.peopleKeys(); }
 function blank(type) {
   return {
     mode: "tx", type: type || "expense", amt: "", name: "", cat: null, who: null, sm: "even", pct: 50, custCents: null, custFor: 0, cust: {},
-    by: null, date: "today", cal: null, calF: "", tags: [], tagDraft: "", note: "",
+    by: null, date: "today", cal: null, calF: "", tags: [], tagDraft: "", note: "", files: [],
     rep: false, fq: "monthly", every: "3", unit: "weekly", end: "never", until: "", count: "12", about: false,
     split: false, parts: [], sugg: [], hl: 0, catQ: null, copts: [], chl: 0, touched: {}, edit: null, group: null, rule: null,
     acct: "", step: "main", from: "", scroll: 0, busy: false, serr: "", amtTried: false, nameTried: false, snap: "", repeatOpen: false, more: false,
@@ -221,7 +222,11 @@ function sheetHtml() {
       '<button type="button" class="w-gr" id="add-reprow" data-step="repeat"><span class="k">' + t("Repeat") + '</span><span class="v" id="add-repv"></span>' + chev(dateSeg) + "</button>" +
       '<div class="w-gr" id="add-tagrow"><label class="k" id="lbl-tags" for="add-tag">' + t("Tags") + '</label><span class="v w-atags" role="group" aria-labelledby="lbl-tags"><span id="add-tags" class="w-contents"></span>' +
         '<input id="add-tag" list="add-taglist" autocomplete="off" aria-label="' + esc(t("Add a tag")) + '"><datalist id="add-taglist"></datalist></span></div>' +
-      '<label class="w-gr" id="add-noterow"><input id="add-note" autocomplete="off" placeholder="' + esc(t("Note")) + '" aria-label="' + esc(t("Note")) + '"></label>' +
+      '<label class="w-gr w-anote" id="add-noterow"><textarea id="add-note" rows="1" data-grow maxlength="5000" autocomplete="off" placeholder="' + esc(t("Note")) + '" aria-label="' + esc(t("Note")) + '"></textarea>' +
+        // Bills and photos: kept until the entry is saved, then sent to it
+        '<button type="button" class="w-abtn" data-addbill id="add-billb" title="' + esc(t("Add bill")) + '" aria-label="' + esc(t("Add bill")) + '">' + icon("l-paperclip") + "</button></label>" +
+      '<div class="w-gr w-abill" id="add-billrow" hidden><span class="w-abills" id="add-bills"></span></div>' +
+      '<input type="file" id="add-bill-in" class="vh" accept="image/*,application/pdf" multiple tabindex="-1" aria-hidden="true">' +
     "</div>" +
     '<p class="w-glf" id="add-rep-l" hidden></p>' +
     '<p class="w-err w-glf" id="add-derr" hidden role="alert"></p>' +
@@ -308,10 +313,16 @@ function render() {
   }
   setHtml("add-taglist", cache.tags.filter((g) => !ad.tags.includes(g)).slice(0, 200).map((g) => '<option value="' + esc(g) + '">').join(""));
   setVal("add-note", ad.note);
+  D.grow($("add-note"));
   // Tags and a note are always there, so nothing moves when the amount is typed
   const extra = true;
   show("add-tagrow", extra);
   show("add-noterow", extra);
+  // Bills go to one saved transaction: not to a split receipt or to what repeats, and not while it waits to be sent
+  const billOn = D.enabled() && ad.mode !== "rule" && !ad.rep && !ad.split && !ad.group && !pending();
+  show("add-billb", billOn);
+  show("add-billrow", billOn && ad.files.length > 0);
+  setHtml("add-bills", ad.files.map((x, i) => '<span class="w-chip on">' + esc(x.name) + '<button type="button" class="w-chipx" data-billx="' + i + '" aria-label="' + esc(t("Remove {file}", { file: x.name })) + '">' + icon("x", "x") + "</button></span>").join(""));
 
   // account: when there is one in use (or this one has an account that is not any more)
   const acctOn = A.enabled() && (A.active().length > 0 || !!ad.acct);
@@ -861,6 +872,7 @@ export function openAdd(o) {
   render();
   ad.snap = snapshot();
   focusStart();
+  D.stageTo(stage);
   if (document.fonts) document.fonts.ready.then(sizeAmount);
 }
 function closeNow() {
@@ -870,6 +882,7 @@ function closeNow() {
   wrap.innerHTML = "";
   document.documentElement.classList.remove("w-addopen");
   holdPage("add", false);
+  D.stageTo(null);
   reset();
   const back = opener;
   opener = null;
@@ -879,7 +892,7 @@ function closeNow() {
   if (back && document.activeElement !== back) setTimeout(focusBack);
 }
 function snapshot() {
-  return JSON.stringify([ad.type, ad.amt.trim(), ad.name.trim(), ad.cat, ad.who, ad.acct, ad.sm, ad.pct, ad.custCents, ad.cust, ad.by, dateOf(), ad.tags, ad.tagDraft.trim(), ad.note.trim(),
+  return JSON.stringify([ad.type, ad.amt.trim(), ad.name.trim(), ad.cat, ad.who, ad.acct, ad.sm, ad.pct, ad.custCents, ad.cust, ad.by, dateOf(), ad.tags, ad.tagDraft.trim(), ad.note.trim(), ad.files.length,
     ad.rep, ad.rep ? [ad.fq, ad.every, ad.unit, ad.end, ad.until, ad.count] : 0, ad.split, ad.split ? ad.parts.map((p) => [p.c, p.amt]) : 0]);
 }
 function discard(then) {
@@ -900,6 +913,15 @@ function requestClose() {
 function switchTo(o) {
   const go = () => { fill(o); build(); render(); ad.snap = snapshot(); focusStart(); };
   if (snapshot() === ad.snap) go(); else discard(go);
+}
+
+/* ---------- bills and photos, kept until it is saved ---------- */
+async function stage(files) {
+  if (!form() || $("add-billb").hidden) return;
+  const items = await D.prepareAll([...files]);
+  if (!form() || !items.length) return;
+  ad.files = ad.files.concat(items).slice(0, 20);
+  render();
 }
 
 /* ---------- saving ---------- */
@@ -954,7 +976,7 @@ async function saveTx() {
     const prev = ad.edit;
     upsertTx(await PUT("/transactions/" + prev.id, b));
     return {
-      msg: t("Saved {name}, {amount}", { name: nameOf(b), amount: f(amount()) }),
+      msg: t("Saved {name}, {amount}", { name: nameOf(b), amount: f(amount()) }), id: prev.id,
       undo: async () => { upsertTx(await PUT("/transactions/" + prev.id, toApi(prev))); refresh({ tx: true }); },
     };
   }
@@ -978,7 +1000,7 @@ async function saveGroup() {
     try { res = await POST("/transactions/group", parts); } catch (e) { if (e.status === 0) return waiting("group", parts); throw e; }
     upsertTx(res);
     return {
-      msg: t("Added {name}, {amount}, split in {n}", { name: msgName, amount: f(amount()), n: parts.length }),
+      msg: t("Added {name}, {amount}, split in {n}", { name: msgName, amount: f(amount()), n: parts.length }), id: res[0].id,
       undo: async () => { await deleteRows(res.map((x) => ({ id: x.id }))); refresh({ tx: true }); },
     };
   }
@@ -988,13 +1010,17 @@ async function saveGroup() {
     const goneRows = await fullRows(gone);
     for (let i = 0; i < kept.length; i++) upsertTx(await PUT("/transactions/" + kept[i].id, parts[i]));
     for (const p of parts.slice(kept.length)) { const r = await POST("/transactions", Object.assign({}, p, { group_id: gid })); upsertTx(r); added.push(r); }
+    // What hung off a part that is taken out goes to the first part
+    const back = [];
+    for (const g of gone) back.push(await D.carry([g.id], kept[0].id));
     await deleteRows(gone);
     return {
-      msg,
+      msg, id: kept[0].id,
       undo: async () => {
         for (const x of kept) upsertTx(await PUT("/transactions/" + x.id, toApi(x)));
         await deleteRows(added);
         await restoreRows(goneRows);
+        for (const b of back) if (b) await b();
         refresh({ tx: true });
       },
     };
@@ -1002,16 +1028,33 @@ async function saveGroup() {
   // One transaction becomes a split receipt, or a receipt becomes one transaction again
   const before = await fullRows(old);
   const res = parts.length > 1 ? await POST("/transactions/group", parts) : [await POST("/transactions", parts[0])];
+  // Its references, bills and links go to the first part
+  const back = [];
+  for (const o of old) back.push(await D.carry([o.id], res[0].id));
   await deleteRows(old);
   upsertTx(res);
-  return { msg, undo: async () => { await deleteRows(res.map((x) => ({ id: x.id }))); await restoreRows(before); refresh({ tx: true }); } };
+  return { msg, id: res[0].id, undo: async () => { await deleteRows(res.map((x) => ({ id: x.id }))); await restoreRows(before); for (const b of back) if (b) await b(); refresh({ tx: true }); } };
 }
 /* A new rule (Repeat on). Its dates up to today become transactions on the server. */
 async function saveNewRule() {
   const b = ruleBody();
+  // The charge of this day is made again by the rule, with a new id: what hangs off the old one moves to it. If the
+  // rule won't make a charge on this day, it can't, so say so first.
+  if (ad.edit && D.hasDetails(ad.edit.id) && !(b.startDate === ad.edit.d && b.startDate <= TODAY)) {
+    const ok = await confirmDialog(t("Its details can’t move"), esc(t("This entry has references, bills or links, and the repeating rule won’t make a charge on this day. They would be removed 30 days after saving. Continue?")), t("Continue"), true);
+    if (!ok) return null;
+  }
   const created = await POST("/recurring", b);
-  let before = [];
-  if (ad.edit) { before = await fullRows([ad.edit]); await deleteRows([ad.edit]); }
+  let before = [], back = null;
+  if (ad.edit) {
+    before = await fullRows([ad.edit]);
+    if (b.startDate === ad.edit.d && b.startDate <= TODAY) {
+      await reloadLedger();
+      const mine = state.tx.find((x) => x.rid === created.id && x.d === ad.edit.d);
+      if (mine) back = await D.carry([ad.edit.id], mine.id);
+    }
+    await deleteRows([ad.edit]);
+  }
   await Promise.all([reloadRules(), reloadLedger()]);
   const r = fromRule(created), made = state.tx.filter((x) => x.rid === created.id).length;
   const extra = made - (r.start <= TODAY ? 1 : 0);
@@ -1021,6 +1064,7 @@ async function saveNewRule() {
     undo: async () => {
       await DEL("/recurring/" + created.id, { applyTo: "all" });
       await restoreRows(before);
+      if (back) await back();
       await Promise.all([reloadRules(), reloadLedger()]);
       refresh({ tx: true, rules: true });
     },
@@ -1041,6 +1085,11 @@ async function saveRule() {
   if (made) {
     applyTo = await askApply(old, made, changes);
     if (!applyTo) return null;
+    // A new schedule makes the charges again; what hangs off one moves to the charge of the same day, if there is one
+    if (applyTo === "all" && ["startDate", "frequency", "interval"].some((k) => k in changes) && state.tx.some((x) => x.rid === old.id && D.hasDetails(x.id))) {
+      const ok = await confirmDialog(t("Some details may be removed"), esc(t("Some charges of this rule have references, bills or links. They move to the charge of the same day. Where the new schedule has no charge on that day, they are removed 30 days after saving. Continue?")), t("Continue"), true);
+      if (!ok) return null;
+    }
   }
   const res = await PUT("/recurring/" + old.id, Object.assign({}, changes, { applyTo }));
   await Promise.all([reloadRules(), reloadLedger()]);
@@ -1117,6 +1166,13 @@ async function commit(another) {
   }
   ad.busy = false;
   if (!done) { render(); return; }
+  // Bills and photos go to the saved entry; if they fail it stays saved and Wally offers to try again
+  const bills = ad.files;
+  if (bills.length && D.enabled()) {
+    if (done.id) D.uploadAll(bills, "transaction", done.id);
+    else if (done.offline) done.msg += " " + t("Bills can’t be added while Wally can’t be reached. Add them to the entry later.");
+    else done.msg += " " + t("The bills weren’t added: a repeating entry can’t have any. Add them to one of its charges.");
+  }
   // The next new entry starts from the account used now
   if (A.enabled() && !isEdit()) A.rememberHere(ad.acct);
   refresh({ tx: true, rules: ad.mode === "rule" || ad.rep });
@@ -1233,6 +1289,8 @@ function onClick(ev) {
   const at = (sel) => ev.target.closest(sel);
   let x;
   if (at("[data-close]")) return requestClose();
+  if (at("[data-addbill]")) { const pick = $("add-bill-in"); pick.value = ""; pick.click(); return; }
+  if ((x = at("[data-billx]"))) { ad.files.splice(+x.dataset.billx, 1); render(); return; }
   if ((x = at("[data-at]"))) return setType(x.dataset.at);
   if (at("[data-nosplit]")) return toggleSplit();
   if ((x = at("[data-si]"))) return pickSugg(+x.dataset.si);
@@ -1327,6 +1385,7 @@ function onInput(ev) {
 }
 function onChange(ev) {
   const n = ev.target, id = n.id;
+  if (id === "add-bill-in") { const files = [...n.files]; n.value = ""; stage(files); return; }
   if (id === "add-unit") { ad.unit = n.value; render(); return; }
   if (id === "add-bysel") { ad.by = n.value; ad.custCents = null; render(); return; }
   if (id === "add-acctsel") { ad.acct = n.value; ad.touched.acct = 1; render(); return; }

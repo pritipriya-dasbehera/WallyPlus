@@ -266,6 +266,7 @@ export const state = {
   irules: [],
   accounts: [],          // [{id, name, kind, last4, balance, balance_date, archived, position}], archived ones too (js/accounts.js)
   transfers: [],         // money moved between accounts, newest first
+  details: { refs: [], links: [], files: [] },   // references, links and bills of every entry (js/details.js): none for an encrypted household
   prefs: {},
   scope: "all",          // "all" or a person key
 };
@@ -274,6 +275,7 @@ export function defaultPeriod() {
   const p = state.prefs && state.prefs.defaultPeriod;
   return p === "year" || p === "all" ? p : "month";
 }
+const NO_DETAILS = { refs: [], links: [], files: [] };
 export function personKey(id) { return id === null || id === undefined ? null : String(id); }
 export function person(key) { return state.people.find((p) => String(p.id) === String(key)) || null; }
 export function pname(key) { if (key === null || key === undefined || key === "shared") return t("Shared"); const p = person(key); return p ? p.name : t("Someone"); }
@@ -357,13 +359,16 @@ export function fromRule(r) {
 export async function loadAll() {
   const status = state.status;
   const meKey = status.me ? String(status.me.id) : localStorage.getItem("wally.person");
-  const [people, ledger, rules, config, currency, categories, tags, icons, tagIcons, prefs, budgets, accounts, transfers] = await Promise.all([
+  const [people, ledger, rules, config, currency, categories, tags, icons, tagIcons, prefs, budgets, accounts, transfers, details] = await Promise.all([
     GET("/people"), GET("/ledger"), GET("/recurring"), GET("/config"), GET("/currency"), GET("/categories"), GET("/tags"), GET("/categories/icons"), GET("/tags/icons"),
     meKey ? GET("/me/prefs").catch(() => ({})) : {}, GET("/budgets").catch(() => []),
     // Accounts are not kept for an encrypted household: nothing of them is asked for. A failed load is a failed load,
     // never "no accounts": saving an entry would then take its account away.
     vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers"),
+    // Not needed to draw the first page: a failure leaves the entries without details until the next load
+    vaultOn() ? NO_DETAILS : GET("/entries/extras").catch(() => NO_DETAILS),
   ]);
+  state.details = details || NO_DETAILS;
   state.budgets = budgets || [];
   state.accounts = accounts || [];
   state.transfers = transfers || [];
@@ -384,6 +389,8 @@ export async function loadAll() {
   loadExtras();
   return state;
 }
+/* References, links and bills, read again after any of them changed (js/details.js) */
+export async function loadDetails() { state.details = vaultOn() ? NO_DETAILS : await GET("/entries/extras"); }
 /* Import rules are not needed to draw the first page */
 export async function loadExtras() {
   try {
@@ -410,8 +417,9 @@ export async function reloadRules() { state.rules = (await GET("/recurring")).ma
 export async function reloadBudgets() { state.budgets = await GET("/budgets"); }
 /* Another device saved something: read it all again from this device's copy */
 export async function reloadAll() {
-  const [ledger, rules, categories, icons, tags, tagIcons, irules, budgets, accounts, transfers] = await Promise.all([GET("/ledger"), GET("/recurring"), GET("/categories"), GET("/categories/icons"), GET("/tags"), GET("/tags/icons"), GET("/rules"), GET("/budgets"),
-    vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers")]);
+  const [ledger, rules, categories, icons, tags, tagIcons, irules, budgets, accounts, transfers, details] = await Promise.all([GET("/ledger"), GET("/recurring"), GET("/categories"), GET("/categories/icons"), GET("/tags"), GET("/tags/icons"), GET("/rules"), GET("/budgets"),
+    vaultOn() ? [] : GET("/accounts"), vaultOn() ? [] : GET("/transfers"), vaultOn() ? NO_DETAILS : GET("/entries/extras").catch(() => NO_DETAILS)]);
+  state.details = details;
   state.budgets = budgets;
   state.accounts = accounts;
   state.transfers = transfers;

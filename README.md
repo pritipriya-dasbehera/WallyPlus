@@ -24,6 +24,7 @@
 - **Recurring**: rent, subscriptions and salaries, added on their day. Price rises stand out.
 - **Budget**: a limit for the month, a category or the year, and what's left of it as you spend, with the bills still to come counted in.
 - **Accounts**: your bank, cash, cards and wallets, each with its balance. Pick the account on an expense or income, and move money between your own accounts as a transfer, which never counts as spending or income. Not available with encryption on.
+- **Details**: every transaction and transfer has a Wally code (such as `W-3F9A12C4`) and can carry bank or UPI references, a longer note, bills and photos, and links to related entries. Photos are shrunk on your phone before they are sent; PDF bills are kept as they are. Searching finds an entry by its code or any reference. Not available with encryption on.
 - **A household**: each person's own spending, and shared costs split evenly, by income or by hand.
 - **Month in review**: a recap of last month, ready on the 1st.
 - **End-to-end encryption**, on by default with a password: whoever runs the server can't read your data.
@@ -81,6 +82,12 @@ Wally counts its days in the household's time zone, and until you set one that i
 ### Updating
 
 Some updates change the database. Before the first one that adds accounts (2.5.6), Wally copies it to `data/backups/pre-accounts-<date>.db`. If the disk is full while it does that, Wally does not start until there is space. This is on purpose: it never changes your data without a copy it has checked.
+
+### Full backup and restore
+
+The nightly backup holds the database only. Bills and photos live in the `attachments` folder of the data folder, so to keep them too, use Settings, Import and export, Full backup: one ZIP with a consistent copy of the database and every attachment. Wally removes the bills of a deleted transaction 30 days after you delete it, so Undo and old backups still find them.
+
+To restore a full backup: stop Wally, unzip the ZIP into the data folder (so that `wally.db` and `attachments/` sit there, replacing what is there), then start Wally.
 
 ## Video
 

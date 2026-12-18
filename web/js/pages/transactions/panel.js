@@ -4,6 +4,7 @@ import { state, t, tn, esc, f, amt, av, pname, person, tile, icon, bigMoney, dla
 import { shortDesc } from "../../sched.js";
 import { txRow, owner } from "./list.js";
 import * as A from "../../accounts.js";
+import * as D from "../../details.js";
 
 const thisYear = () => +TODAY.slice(0, 4);
 function dateText(d) { return dlabL(d) + (d.slice(0, 4) === TODAY.slice(0, 4) ? "" : " " + d.slice(0, 4)); }
@@ -90,7 +91,7 @@ export function txPanel(x, phone) {
       : '<div class="w-gr"><span class="k">' + esc(k) + '</span><span class="v tx-cv">' + v + "</span></div>";
     return '<div class="w-mh tx-dnav"><button type="button" class="w-plink" data-act="close">' + icon("left") + esc(t("Transactions")) + '</button><button type="button" class="w-plink" data-act="edit">' + esc(t("Edit")) + "</button></div>" +
       '<div class="tx-dhero">' + "<b>" + esc(name) + '</b><span class="w-big' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + big(x.a) + '</span><span class="w-hint">' + esc(dateText(x.d)) + " · " + esc(audit(x)) + "</span></div>" +
-      '<div class="w-gl">' + fields.map(row).join("") + "</div>" + note + sibHtml +
+      '<div class="w-gl">' + fields.map(row).join("") + "</div>" + note + sibHtml + (x.pending ? "" : D.block("transaction", x.id)) +
       (year ? '<div class="w-gl">' + row(year) + "</div>" : "") +
       '<div class="w-gl"><button type="button" class="w-gr acc" data-act="dup">' + esc(t("Duplicate")) + '</button><button type="button" class="w-gr red" data-act="del">' + esc(t("Delete transaction")) + "</button></div>";
   }
@@ -104,7 +105,7 @@ export function txPanel(x, phone) {
       '<button type="button" class="tx-close" data-act="close" aria-label="' + esc(t("Close")) + '">' + icon("x") + "</button></span></div>" +
     '<div class="tx-iamt"><span class="w-big amt' + (inc ? " pos" : "") + '">' + (inc ? "+" : "") + big(x.a) + '</span><span class="tx-iname">' + esc(name) + '</span><span class="tx-iadd">' + esc(audit(x)) + "</span></div>" +
     '<div class="tx-kv">' + rows.map(kv).join("") + "</div>" + note +
-    sibHtml +
+    sibHtml + (x.pending ? "" : D.block("transaction", x.id)) +
     '<div class="w-pacts tx-pacts"><button type="button" data-act="dup" title="' + esc(t("Duplicate")) + ' (D)">' + esc(t("Duplicate")) + '</button><button type="button" class="red" data-act="del" title="' + esc(t("Delete")) + ' (⌫)">' + esc(t("Delete transaction")) + "</button></div>";
 }
 const cap = (s) => s.charAt(0).toLocaleUpperCase() + s.slice(1);

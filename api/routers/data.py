@@ -12,7 +12,7 @@ from decimal import Decimal
 from uuid import UUID
 from pydantic import BaseModel, model_validator
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, select, func
 
 from ..database import get_session
@@ -22,6 +22,7 @@ from ..models.money import ImportRule, ImportRuleCreate
 from ..models.people import Person
 from ..models.transactions import Transaction
 from ..services import backups as backup_service
+from ..services import entries
 from ..services.ledger import people_ids, clean_tags
 from .auth import Actor, check_login, config, set_config
 from .transactions import prepare
@@ -201,6 +202,8 @@ def import_commit(
         if data["person_id"] is None and not row.shared and len(ids) >= 2 and actor.person_id in ids:
             # Not said in the file and no rule: it was whoever imports it
             data["person_id"] = actor.person_id
+        if len(row.note or "") > entries.MAX_NOTE:
+            raise HTTPException(status_code=400, detail=f"The note of “{row.name}” on {row.date.isoformat()} is longer than {entries.MAX_NOTE:,} characters. Shorten it in the file and import again.")
         data = prepare(db, data, actor, ids)
         db.add(Transaction(**data, import_ref=row.import_ref, created_by=actor.person_id))
         rule = apply_rules(rules, row.name)
@@ -280,6 +283,15 @@ def create_backup(
     db: Annotated[Session, Depends(get_session)],
 ):
     return backup_service.create_backup("manual", db)
+
+# Before /backups/{name}, or "full" would be taken for a backup's name
+@router.get("/backups/full")
+def download_full_backup(db: Annotated[Session, Depends(get_session)]):
+    """The database and every attached bill and photo in one ZIP, sent as it is made. To restore it: stop Wally,
+    unzip into the data folder, start Wally."""
+    stamp = backup_service._stamp(db)
+    return StreamingResponse(backup_service.full_backup_stream(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="wally-full-{stamp}.zip"'})
 
 @router.get("/backups/{name}")
 def download_backup(name: str):
