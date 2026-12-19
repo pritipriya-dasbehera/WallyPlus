@@ -81,6 +81,8 @@ def post_json(url: str, headers: dict, body: dict, timeout: float = 60, retries:
             try:
                 return json.loads(b"".join(chunks), parse_constant=_no_constant)
             except (ValueError, RecursionError):
+                # An answer that stalled and was cut at the deadline is a time-out, not a bad answer
+                if _now() >= deadline: raise AIError("timeout", "the service did not answer in time")
                 raise AIError("bad_answer", "the service did not answer with JSON")
         except AIError:
             raise

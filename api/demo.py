@@ -126,6 +126,14 @@ def _demo_statement(db: Session, today: date, account_id):
                             import_ref=f"demo{i}", status="new", action="add" if cat else "", filled={"category": "rule"} if cat else {}))
     db.commit()
 
+def _demo_suggestion(db: Session):
+    """One invented suggestion for an entry without a note, as AI help would leave it. AI itself stays off in the demo."""
+    from .models.ai import Suggestion
+    tx = db.exec(select(Transaction).where(Transaction.note == "").order_by(Transaction.date.desc())).first()
+    if tx:
+        db.add(Suggestion(target_kind="transaction", target_id=tx.id.hex, changes={"fields": {"note": "Checked against the receipt"}, "base": {"note": ""}}, reason="An example suggestion."))
+        db.commit()
+
 def generate_demo():
     db_path = database.DB_PATH
 
@@ -298,5 +306,6 @@ def generate_demo():
         _demo_details(db, rng, today)
         _demo_friends(db, today, bank.id, A)
         _demo_statement(db, today, bank.id)
+        _demo_suggestion(db)
 
     print(f"✅ Demo database created in {db_path.resolve()}.")

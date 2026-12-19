@@ -640,3 +640,51 @@ def test_saved_passwords_are_hidden_while_encryption_is_on(client, file_key, mon
     assert client.get("/statements/passwords").status_code == 409
     assert client.delete("/statements/passwords").status_code == 409
     assert client.post("/statements", files={"file": ("a.csv", csv())}).status_code == 409
+
+
+# ---------- final review of stage 4: a direction answered for one row ----------
+def _unmarked(client, a=None):
+    from api.services.statements import testkit as kit
+    rows = [("01/03/2025", "ONE", "250.00", "", ""), ("02/03/2025", "TWO", "100.00", "", "")]
+    data = kit.csv_bytes(rows, header=("Date", "Narration", "Amount", "x", "y"), preamble=())
+    return up(client, data, account_id=a["id"] if a else None).json()
+
+def test_a_direction_answered_for_one_row_survives_recompute_and_sets_the_type(client):
+    from tests.test_accounts import account
+    a, b = account(client, "Bank"), account(client, "Wallet")
+    st = _unmarked(client, a)
+    r0, r1 = st["rows_list"]
+    assert client.put(f"/statements/{st['id']}/rows/{r0['id']}", json={"direction": "in"}).status_code == 200   # "in" alone
+    assert client.put(f"/statements/{st['id']}/rows/{r1['id']}", json={"direction": "out", "type": "expense"}).status_code == 200
+    for change in ({"account_id": b["id"]}, {"unmarked": "out"}):
+        got = client.put(f"/statements/{st['id']}", json=change).json()
+        assert [(r["direction"], r["type"]) for r in got["rows_list"]] == [("in", "income"), ("out", "expense")]
+
+def test_a_conflicting_row_waits_for_its_own_answer(client):
+    from tests.test_accounts import account
+    a = account(client, "Bank")
+    data = b"Date,Transaction Details,Amount,Dr/Cr\n13/03/2025,Paid to Corner Shop,Rs.250,CR\n"
+    st = up(client, data, account_id=a["id"]).json()
+    assert st["rows_list"][0]["direction_source"] == "conflict"
+    again = client.put(f"/statements/{st['id']}", json={"unmarked": "out"}).json()   # the whole-file answer leaves it alone
+    assert [(r["direction"], r["direction_source"]) for r in again["rows_list"]] == [("", "conflict")]
+    row = st["rows_list"][0]
+    assert client.put(f"/statements/{st['id']}/rows/{row['id']}", json={"direction": "out"}).status_code == 200
+    got = client.put(f"/statements/{st['id']}", json={"account_id": a["id"]}).json()
+    assert [(r["direction"], r["type"]) for r in got["rows_list"]] == [("out", "expense")]
+
+def test_a_chosen_type_that_the_direction_overrules_is_shown_to_confirm(client):
+    from tests.test_accounts import account
+    a = account(client, "Bank")
+    st = _unmarked(client, a)
+    r0 = st["rows_list"][0]
+    client.put(f"/statements/{st['id']}/rows/{r0['id']}", json={"type": "income", "category": "Pay"})
+    got = client.put(f"/statements/{st['id']}", json={"unmarked": "out"}).json()
+    row = got["rows_list"][0]
+    assert row["type"] == "expense" and "confirm" in row["attention"] and row["category"] == ""
+
+def test_bulk_direction_with_type_compares_the_new_direction(client):
+    st = _unmarked(client)
+    ids = [r["id"] for r in st["rows_list"]]
+    got = client.post(f"/statements/{st['id']}/rows/bulk", json={"ids": ids, "changes": {"direction": "in", "type": "income"}}).json()
+    assert got["skipped"] == 0 and all(r["type"] == "income" and r["direction"] == "in" for r in got["rows_list"])

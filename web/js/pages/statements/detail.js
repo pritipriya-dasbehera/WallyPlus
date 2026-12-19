@@ -11,6 +11,7 @@ import * as A from "../../accounts.js";
 import * as FR from "../../friends.js";
 import * as ST from "../../statements.js";
 import * as mapping from "./mapping.js";
+import * as stAI from "./ai.js";
 
 const FILTERS = () => [["all", t("All")], ["attention", t("Needs attention")], ["new", t("New")], ["added", t("Already added")], ["skipped", t("Skipped")]];
 const PAGE = 200;
@@ -26,11 +27,13 @@ export function mount(el, sid) {
   // Back on this tab: what another device changed is shown, unless something here is being edited or saved
   onVisible = () => { if (!document.hidden && root && !busy && !root.contains(document.activeElement && document.activeElement.matches("input,select") ? document.activeElement : null)) load(true); };
   document.addEventListener("visibilitychange", onVisible);
+  stAI.init({ root: () => root, id: () => id, S: () => S, selected: () => [...selected], reload: load, render: (keep) => { if (root && S && S.status !== "mapping") render(keep !== false); } });
   load();
 }
 export function unmount() {
   if (root) { root.removeEventListener("click", onClick); root.removeEventListener("change", onChange); root.removeEventListener("keydown", onKey); root.removeEventListener("input", onInput); }
   document.removeEventListener("visibilitychange", onVisible);
+  stAI.stop();
   root = null;
 }
 export function update() { if (root && S && S.status !== "mapping") render(true); }
@@ -83,7 +86,7 @@ function render(keep) {
     '<a class="w-link ac-back" href="/statements" data-link>' + icon("left") + esc(t("Statements")) + "</a>" +
     '<header class="w-head s-head ac-head"><div class="s-titlew"><h3 class="s-title">' + esc(S.filename || t("Statement")) + "</h3></div>" +
     '<div class="w-hact"><button type="button" class="w-btn ghost" data-act="discard">' + icon("trash") + "<span>" + esc(done ? t("Remove from the list") : t("Discard")) + "</span></button></div></header>" +
-    '<div class="st-wrap">' + top() + questions() + (done ? doneBar() : filters() + bulk() + same_() + table() + cards() + addBar()) + "</div>";
+    '<div class="st-wrap">' + top() + questions() + (done ? doneBar() : stAI.bar() + filters() + bulk() + same_() + table() + cards() + addBar()) + "</div>";
   if (keep) window.scrollTo(0, y);
 }
 
@@ -171,6 +174,14 @@ function why(r) { const W = ST.WHY(); return r.attention.map((a) => W[a] || a).j
 const dirMark = (r) => (r.direction === "in" ? "+" : r.direction === "out" ? "−" : "?");
 const dirNote = (r) => (r.answered ? t("As you answered") : "");
 
+/* A suggested type (a transfer, or a type the direction overruled) is confirmed as it stands: it is sent, so it becomes the person's own */
+async function confirmType(r) {
+  if (!r) return;
+  const b = { type: r.type };
+  if (r.type === "transfer") { b.other_account = r.other_account || null; b.other_friend = r.other_friend || null; }
+  try { const out = await PUT("/statements/" + id + "/rows/" + r.id, b); Object.assign(r, out.row); await load(true); } catch (e) { errorToast({ message: ST.say(e) }); }
+}
+
 /* A table row: cells that are fields. A field is not rebuilt while it has the focus (patch) */
 function tr(r) {
   const done = S.status === "done", dis = done ? " disabled" : "";
@@ -183,8 +194,9 @@ function tr(r) {
     '<td><select data-f="type" aria-label="' + esc(t("Type")) + '"' + dis + ">" + typeOptions(r.type, r.direction) + "</select></td>" +
     "<td>" + (transfer ? '<select data-f="other" aria-label="' + esc(t("The other side")) + '"' + dis + ">" + sideOptions(r) + "</select>"
       : '<input data-f="category" list="st-cats" value="' + esc(r.category || "") + '" aria-label="' + esc(t("Category")) + '"' + dis + ">") + "</td>" +
-    '<td class="st-s"><span class="st-state">' + esc(statusText(r)) + '</span><small class="st-why">' + esc(why(r)) + '</small><span class="st-sv" data-sv></span>' +
-    (done ? "" : '<button type="button" class="w-link" data-more="' + esc(r.id) + '">' + esc(t("More")) + "</button>") + "</td></tr>";
+    '<td class="st-s"><span class="st-state">' + esc(statusText(r)) + "</span>" + stAI.mark(r) + '<small class="st-why">' + esc(why(r)) + '</small><span class="st-sv" data-sv></span>' +
+    (done ? "" : (r.filled.type === "suggest" || r.filled.type === "check" ? '<button type="button" class="w-link" data-confirm="' + esc(r.id) + '">' + esc(t("Confirm")) + "</button> " : "") +
+      '<button type="button" class="w-link" data-more="' + esc(r.id) + '">' + esc(t("More")) + "</button>") + "</td></tr>";
 }
 function table() {
   const rows = visible(), shown = rows.slice(0, limit);
@@ -196,7 +208,7 @@ function table() {
 }
 function cards() {
   const rows = visible().slice(0, limit);
-  return '<div class="st-cards">' + rows.map((r) => '<button type="button" class="w-li st-card' + (needs(r) ? " warn" : "") + (r.action === "skip" ? " skip" : "") + '" data-card="' + esc(r.id) + '"><div><h6>' + esc(r.name || r.raw) + "</h6><p>" + esc(dlab(r.date)) + " · " + esc(statusText(r) || why(r)) +
+  return '<div class="st-cards">' + rows.map((r) => '<button type="button" class="w-li st-card' + (needs(r) ? " warn" : "") + (r.action === "skip" ? " skip" : "") + '" data-card="' + esc(r.id) + '"><div><h6>' + esc(r.name || r.raw) + stAI.mark(r) + "</h6><p>" + esc(dlab(r.date)) + " · " + esc(statusText(r) || why(r)) +
     '</p><small class="st-raw">' + esc(r.raw) + '</small></div><span class="w-amt amt' + (r.direction === "in" ? " pos" : "") + '">' + esc(dirMark(r) + money(r.amount)) + "</span></button>").join("") + "</div>";
 }
 
@@ -211,7 +223,7 @@ function addBar() {
     if (c.transfers) parts.push(tn(c.transfers, "{n} transfer", "{n} transfers"));
     label = parts.length ? t("Add {what}", { what: parts.join(" " + t("and") + " ") }) : t("Link {n} rows", { n: c.matched });
   }
-  return '<div class="st-addbar"><span class="st-sv" id="st-global" role="status"></span><button type="button" class="w-btn primary" data-act="commit"' + (ok ? "" : " disabled") + ">" + esc(label) + "</button></div>";
+  return '<div class="st-addbar"><span class="st-sv" id="st-global" role="status"></span><button type="button" class="w-btn primary" data-act="commit"' + (ok ? "" : " disabled") + ">" + esc(label) + "</button>" + stAI.addNote(S) + "</div>";
 }
 function doneBar() {
   return '<div class="st-addbar"><span>' + esc(t("This statement was added.")) + '</span><button type="button" class="w-btn ghost" data-act="undo">' + icon("back") + "<span>" + esc(t("Undo")) + "</span></button></div>" +
@@ -256,6 +268,8 @@ function patch(r) {
       rowEl.classList.toggle("warn", needs(r));
       rowEl.classList.toggle("skip", r.action === "skip");
       rowEl.querySelector(".st-state").textContent = statusText(r);
+      const aiMark = rowEl.querySelector(".st-ai");
+      if (aiMark && !stAI.isAi(r)) aiMark.remove();      // typing over what AI filled in makes it the person's own
       rowEl.querySelector(".st-why").textContent = why(r);
       for (const [k, v] of [["date", r.date || ""], ["name", r.name], ["amount", r.amount], ["category", r.category || ""]]) {
         const el = rowEl.querySelector('[data-f="' + k + '"]');
@@ -335,7 +349,7 @@ document.addEventListener("keyup", (ev) => { shiftHeld = ev.shiftKey; });
 
 async function onClick(ev) {
   shiftHeld = ev.shiftKey;
-  const b = ev.target.closest("[data-act],[data-filter],[data-answer],[data-order],[data-bulk],[data-more],[data-card],[data-jump],[data-same],[data-unread-row],[data-unread-x],[data-newacct]");
+  const b = ev.target.closest("[data-act],[data-filter],[data-answer],[data-order],[data-bulk],[data-more],[data-confirm],[data-card],[data-jump],[data-same],[data-unread-row],[data-unread-x],[data-newacct],[data-ai]");
   if (!b) return;
   const d = b.dataset;
   if (d.filter) { filter = d.filter; limit = PAGE; return render(true); }
@@ -343,12 +357,14 @@ async function onClick(ev) {
   if (d.order) return put({ date_order: d.order });
   if (d.jump) { filter = "all"; limit = 1e9; render(); const el = root.querySelector('[data-id="' + CSS.escape(d.jump) + '"]'); if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); } return; }
   if (d.more) return sheet(byId(d.more));
+  if (d.confirm) return confirmType(byId(d.confirm));
   if (d.card) return sheet(byId(d.card));
   if (d.same) { const s = same; same = null; if (d.same === "yes" && s) await bulkApply(s.ids, s.field === "name" ? { name: s.value } : { category: s.value }); else root.querySelector(".st-same")?.remove(); return; }
   if (d.bulk) return doBulk(d.bulk);
   if (d.unreadRow !== undefined) return unreadSheet(Number(d.unreadRow));
   if (d.unreadX !== undefined) return unreadDismiss(Number(d.unreadX));
   if (d.newacct) return newAccount(d.newacct);
+  if (d.ai) return stAI.onClick(d.ai);
   const act = d.act;
   if (act === "more") { limit += PAGE; return render(true); }
   if (act === "parser") return pickParser();
@@ -477,7 +493,7 @@ function sheet(r) {
   const shares = r.friend_shares || {};
   const costs = r.type === "transfer" && r.other_friend ? FR.openCosts(r.other_friend, r.direction === "in" ? "from" : "to") : [];
   const links = new Map((r.settles || []).map((s) => [s.transaction_id, s.cents]));
-  const body = '<p class="w-glf st-orig"><b>' + esc(t("Original text")) + ":</b> <code>" + esc(r.raw) + "</code></p>" + (r.reason ? '<p class="w-glf">' + esc(r.reason) + "</p>" : "") +
+  const body = '<p class="w-glf st-orig"><b>' + esc(t("Original text")) + ":</b> <code>" + esc(r.raw) + "</code></p>" + (r.reason ? '<p class="w-glf">' + esc(r.reason) + "</p>" : "") + stAI.sheetNote(r) +
     (r.attention.length ? '<p class="w-glf st-bad">' + esc(why(r)) + "</p>" : "") +
     '<label class="w-sfield"><span>' + esc(t("Date")) + '</span><input type="date" id="sh-date" value="' + esc(r.date || "") + '"></label>' +
     '<label class="w-sfield"><span>' + esc(t("Name")) + '</span><input id="sh-name" value="' + esc(r.name) + '"></label>' +
@@ -535,6 +551,7 @@ function sheet(r) {
       return true;
     } catch (e) { dialogError(ST.say(e)); return false; }
   }, onOpen: (root) => {
+    stAI.bindSheet(root, r, closeDialog);
     const del = root.querySelector("#sh-del");
     if (del) del.addEventListener("click", async () => { closeDialog(); try { S = await DEL("/statements/" + id + "/rows/" + r.id); render(true); } catch (e) { errorToast({ message: ST.say(e) }); } });
   } });

@@ -167,6 +167,21 @@ def test_timeout(monkeypatch):
     finally:
         srv.shutdown()
 
+def test_a_body_that_stalls_halfway_is_a_timeout_not_a_bad_answer():
+    class Stall(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_POST(self):
+            import time
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", "5000"); self.end_headers()
+            self.wfile.write(b'{"choices": [{"mess'); self.wfile.flush(); time.sleep(4)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Stall)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(AIError) as e: OpenAIProvider(f"http://127.0.0.1:{srv.server_port}", "m", timeout=0.5).complete("p", SCHEMA)
+        assert e.value.code == "timeout"
+    finally:
+        srv.shutdown()
+
 def test_unreachable():
     with pytest.raises(AIError) as e: OpenAIProvider("http://127.0.0.1:1", "m", timeout=1).complete("p", SCHEMA)
     assert e.value.code == "unavailable"

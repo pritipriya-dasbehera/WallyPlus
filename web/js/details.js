@@ -12,6 +12,8 @@ import { refresh, navigate } from "./shell.js";
 import * as A from "./accounts.js";
 
 export const enabled = () => !vaultOn();
+/* AI help is set up and this person may use it: the two buttons that ask it about an entry (js/ai.js) */
+const aiOn = () => enabled() && !!(state.status && state.status.ai);
 const nid = (id) => String(id).replace(/-/g, "");
 export const code = (id) => "W-" + nid(id).slice(0, 8).toUpperCase();
 const key = (kind, id) => kind + ":" + nid(id);
@@ -120,6 +122,7 @@ export function block(kind, id) {
   }).join("");
   return '<section class="dx" data-dxkind="' + esc(kind) + '" data-dxentry="' + esc(nid(id)) + '">' +
     '<div class="dx-code"><span>' + esc(t("Wally code")) + "</span><b>" + esc(code(id)) + "</b></div>" +
+    (aiOn() ? '<div class="dx-sec"><button type="button" class="w-btn ghost dx-linkb" data-dx="ai-details">' + icon("l-sparkles") + "<span>" + esc(t("Suggest details")) + "</span></button></div>" : "") +
     '<div class="dx-sec"><h6 class="w-eyebrow">' + esc(t("References")) + "</h6>" + (refRows ? '<ul class="dx-list">' + refRows + "</ul>" : "") +
       '<div class="dx-add"><input data-dxin="ref" autocomplete="off" placeholder="' + esc(t("Reference")) + '" aria-label="' + esc(t("Reference")) + '" maxlength="80">' +
       '<input data-dxin="label" autocomplete="off" placeholder="' + esc(t("Kind, like UPI (optional)")) + '" aria-label="' + esc(t("Kind, like UPI (optional)")) + '" maxlength="30">' +
@@ -129,6 +132,7 @@ export function block(kind, id) {
       '<input type="file" class="vh" data-dxpick accept="image/*,application/pdf" multiple tabindex="-1" aria-hidden="true"></div>' +
     '<div class="dx-sec"><h6 class="w-eyebrow">' + esc(t("Related entries")) + "</h6>" + (linkRows ? '<ul class="dx-list">' + linkRows + "</ul>" : "") +
       '<button type="button" class="w-btn ghost dx-linkb" data-dx="find">' + icon("l-link") + "<span>" + esc(t("Link an entry")) + "</span></button>" +
+      (aiOn() ? '<button type="button" class="w-btn ghost dx-linkb" data-dx="ai-related">' + icon("l-sparkles") + "<span>" + esc(t("Find related")) + "</span></button>" : "") +
       (finding ? '<div class="dx-find"><input data-dxin="find" autocomplete="off" placeholder="' + esc(t("Search by name, amount, date or reference")) + '" aria-label="' + esc(t("Search by name, amount, date or reference")) + '">' +
         '<div class="dx-found" data-dxfound>' + foundHtml(kind, id, "") + "</div></div>" : "") + "</div>" +
     "</section>";
@@ -454,6 +458,7 @@ document.addEventListener("click", (ev) => {
   } else if (what === "link") link(box, a.dataset.dxkind, a.dataset.dxentry);
   else if (what === "unlink") unlink(a.dataset.dxid);
   else if (what === "open") open(a.dataset.dxkind, a.dataset.dxentry);
+  else if (what === "ai-details" || what === "ai-related") import("./ai.js").then((AI) => AI.suggestDialog(box.dataset.dxkind, box.dataset.dxentry, what === "ai-related" ? "related" : "details"));
 });
 /* Draw one block again in place (the link search opening or closing) */
 function redraw(box) {

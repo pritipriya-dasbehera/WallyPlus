@@ -3,7 +3,7 @@
    mount(box, sub), update(reason), unmount(), and optionally meta(sub) → {title, back: {path, label}}
    and onAction(act) for the button at the top right of the pane (Edit, Done). A pane can open its own
    pages (a person, a category) at /settings/<pane>/<sub>. */
-import { $, t, esc, state, icon, num, GET, LANGUAGES, LANG } from "../core.js";
+import { $, t, esc, state, icon, num, GET, LANGUAGES, LANG, vaultOn } from "../core.js";
 import { counts } from "./settings/common.js";
 import { theme } from "../shell.js";
 
@@ -29,6 +29,7 @@ const PANES = {
   appearance: { icon: "sun", label: () => t("Appearance"), value: themeName, load: () => import("./settings/appearance.js") },
   security: { icon: "lock", label: () => t("Sign-in & Privacy"), value: () => (state.status && state.status.vault && state.status.vault.on ? t("Encrypted") : state.status && state.status.signin ? t("On") : t("Off")), load: loadSecurity },
   import: { icon: "io", label: () => t("Import & Export"), value: () => "", load: () => import("./settings/import.js") },
+  ai: { icon: "l-sparkles", label: () => t("AI help"), value: () => (state.status && state.status.ai ? t("On") : t("Off")), load: () => import("./settings/ai.js") },
   keys: { icon: "key", label: () => t("API keys"), value: () => (counts.keys === null ? "" : num(counts.keys)), load: () => import("./settings/keys.js") },
 };
 const GROUPS = [
@@ -36,8 +37,11 @@ const GROUPS = [
   [() => t("General"), ["region", "appearance"]],
   [() => t("Security"), ["security"]],
   [() => t("Data"), ["import"]],
-  [() => t("Advanced"), ["keys"]],
+  [() => t("Advanced"), ["keys", "ai"]],
 ];
+/* AI help is listed only where the server has it set up (also half set up, so the pane can say what is missing) */
+const shown = (id) => id !== "ai" || (!vaultOn() && !!(state.status && state.status.ai_setup));
+const groups = () => GROUPS.map(([label, ids]) => [label, ids.filter(shown)]);
 /* Older addresses, kept working */
 const ALIAS = { signin: "security", privacy: "security", language: "region", currency: "region/currency" };
 const FIRST = "people";
@@ -102,7 +106,7 @@ function drawList() {
   paneMod = null; paneId = null;
   layout = "list";
   document.title = t("Settings") + " · Wally";
-  root.innerHTML = '<header class="w-head"><div class="w-title"><h3>' + t("Settings") + '</h3></div></header><div class="w-setroot">' + GROUPS.map(([label, ids]) =>
+  root.innerHTML = '<header class="w-head"><div class="w-title"><h3>' + t("Settings") + '</h3></div></header><div class="w-setroot">' + groups().map(([label, ids]) =>
     '<div class="w-glh">' + label() + '</div><nav class="w-gl w-setlist" aria-label="' + esc(label()) + '">' + ids.map((id) => {
       const p = PANES[id];
       return '<a class="w-gr" href="/settings/' + id + '" data-pane="' + id + '" data-k="pane:' + id + '"><span class="w-sico">' + icon(p.icon) + '</span><span class="k">' + p.label() + '</span><span class="v">' + p.value() + "</span>" + icon("right", "chev") + "</a>";
@@ -114,7 +118,7 @@ function renderNav() {
   const nav = root && root.querySelector("#set-nav");
   if (!nav) return;
   const cur = paneId || (wanted() || { id: FIRST }).id;
-  nav.innerHTML = GROUPS.map(([label, ids]) => '<div class="grp"><span>' + label() + "</span>" + ids.map((id) => {
+  nav.innerHTML = groups().map(([label, ids]) => '<div class="grp"><span>' + label() + "</span>" + ids.map((id) => {
     const p = PANES[id], on = id === cur;
     return '<a href="/settings/' + id + '" data-pane="' + id + '" data-k="pane:' + id + '"' + (on ? ' aria-current="page"' : "") + ">" + icon(p.icon) + '<span class="l">' + p.label() + '</span><span class="v">' + p.value() + "</span></a>";
   }).join("") + "</div>").join("") + version();

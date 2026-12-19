@@ -129,7 +129,7 @@ export function mount(el, route) {
 export function update() {
   if (!root) return;
   const key = (!state.tx.length ? "empty" : "summary") + ":" + state.people.length;
-  if (key !== layoutKey) layout(); else render();
+  if (key !== layoutKey) layout(); else if (state.tx.length) render();   // the empty page has no figures to work out again
 }
 export function unmount() {
   if (root) {

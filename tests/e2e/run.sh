@@ -26,11 +26,15 @@ run() { # run <suite> [env...]
   if env "$@" node "$HERE/$name.mjs"; then echo "--- $name passed"; else echo "--- $name FAILED"; FAILED="$FAILED $name"; fi
 }
 
-SUITES=${*:-"dashboard transactions add recurring budget accounts friends statements details settings signin review flows vault vault-parity vault-setup touch"}
+SUITES=${*:-"dashboard transactions add recurring budget accounts friends statements ai details settings signin review flows vault vault-parity vault-setup touch"}
 for s in $SUITES; do
   case $s in
     dashboard|add|flows|budget|details|friends|statements)
       serve 8891 "$TMP/$s" true && run "$s" BASE=http://localhost:8891; stop 8891 ;;
+    ai)
+      # ai.mjs starts a fake OpenAI-style service on 8894; the server is told where it is. No real AI is called.
+      ( export WALLY_AI_PROVIDER=openai WALLY_AI_URL=http://127.0.0.1:8894/v1 WALLY_AI_MODEL=fake WALLY_AI_API_KEY=e2e-secret-key
+        serve 8891 "$TMP/$s" true ) && run "$s" BASE=http://localhost:8891 FAKE_PORT=8894; stop 8891 ;;
     transactions)
       serve 8891 "$TMP/$s" true && run "$s" BASE=http://localhost:8891 SUITE=demo; stop 8891
       serve 8892 "$TMP/$s-perf" && run "$s" BASE=http://localhost:8892 SUITE=perf; stop 8892 ;;

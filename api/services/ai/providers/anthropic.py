@@ -17,7 +17,7 @@ class AnthropicProvider(Provider):
         self.model, self.api_key, self.timeout, self.max_tokens, self.url = model, api_key, timeout, max_tokens, url
     def __repr__(self): return f"AnthropicProvider(model={self.model!r})"
 
-    def complete(self, prompt: str, schema: dict) -> dict:
+    def complete(self, prompt: str, schema: dict, check_schema: dict | None = None) -> dict:
         if not self.api_key:
             raise AIError("not_configured", "no API key is set")
         headers = {"x-api-key": self.api_key, "anthropic-version": API_VERSION}
@@ -33,4 +33,4 @@ class AnthropicProvider(Provider):
         if data.get("stop_reason") in ("max_tokens", "refusal"):
             raise AIError("bad_answer", f"the model stopped early ({data['stop_reason']})")
         text = "".join(b.get("text", "") for b in data["content"] if isinstance(b, dict) and b.get("type") == "text")
-        return finish(text, schema)
+        return finish(text, check_schema or schema)

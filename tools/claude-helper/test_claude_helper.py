@@ -71,6 +71,8 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(h, "ENV_ALLOW", h.ENV_ALLOW + ("FAKE_LOG", "FAKE_MODE", "FAKE_HIDE", "FAKE_VERSION", "FAKE_AUTH"))
     monkeypatch.setenv("FAKE_LOG", str(tmp_path / "log.json"))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-leak")
+    for k in ("CLAUDE_MODEL", "CLAUDE_EFFORT"):   # the machine's own settings must not change what the tests expect
+        monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("WALLY_AI_HELPER_TOKEN", "t" * 40)
     monkeypatch.setenv("WALLY_HELPER_WORK", str(tmp_path / "work"))
     return p
@@ -84,7 +86,7 @@ def test_exact_arguments_and_no_tools(fake, tmp_path):
     assert (out, err) == ({"n": 1}, "")
     rec = json.loads((tmp_path / "log.json").read_text())
     a = rec["argv"]
-    assert a == ["-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA), "--tools", "",
+    assert a == ["-p", "--model", "haiku", "--effort", "high", "--output-format", "json", "--json-schema", json.dumps(SCHEMA), "--tools", "",
                  "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--permission-mode", "dontAsk",
                  "--no-session-persistence", "--safe-mode", "--restricted", "--settings", '{"disableAllHooks":true}', "--disable-slash-commands"]
     assert "--bare" not in a and "--dangerously-skip-permissions" not in a
@@ -92,6 +94,17 @@ def test_exact_arguments_and_no_tools(fake, tmp_path):
     assert a[a.index("--tools") + 1] == ""
     assert JOB["prompt"] not in " ".join(a)       # prompt is on stdin only
     assert rec["stdin"] == JOB["prompt"]
+
+def test_model_and_effort_default_and_override(fake, tmp_path, monkeypatch):
+    assert "--model" in h.REQUIRED_FLAGS and "--effort" in h.REQUIRED_FLAGS
+    assert h.model_and_effort({}) == ("haiku", "high")
+    assert h.model_and_effort({"CLAUDE_MODEL": "sonnet", "CLAUDE_EFFORT": "Low"}) == ("sonnet", "low")
+    # a value that does not look right is ignored, so nothing stray reaches the command line
+    assert h.model_and_effort({"CLAUDE_MODEL": "x --tools Bash", "CLAUDE_EFFORT": "ludicrous"}) == ("haiku", "high")
+    monkeypatch.setenv("CLAUDE_MODEL", "opus"); monkeypatch.setenv("CLAUDE_EFFORT", "max")
+    h.run_job(JOB, str(fake))
+    a = json.loads((tmp_path / "log.json").read_text())["argv"]
+    assert a[a.index("--model") + 1] == "opus" and a[a.index("--effort") + 1] == "max"
 
 def test_clean_environment_and_empty_folder(fake, tmp_path, monkeypatch):
     for k in ("ANTHROPIC_FOO", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "AWS_SECRET_ACCESS_KEY", "SOME_OTHER_KEY", "OPENAI_API_KEY"):
@@ -289,6 +302,7 @@ def test_main_refuses_short_token_and_bad_url(monkeypatch, capsys, tmp_path):
 @pytest.mark.parametrize("text,want", [
     ("You've hit your session limit \u00b7 resets 3:45pm", "limit"),
     ("You\u2019ve hit your weekly limit \u00b7 resets Mon 9am", "limit"),
+    ("You've hit your monthly spend limit", "limit"),
     ("5-hour limit reached \u2219 resets 3pm", "limit"),
     ("Claude usage limit reached. Your limit will reset at 5pm", "limit"),
     ("API Error: 429 rate_limit_error", "limit"),
@@ -443,6 +457,11 @@ def test_login_check(fake, monkeypatch, auth, want):
     monkeypatch.setenv("FAKE_AUTH", auth)
     assert h.check_login(str(fake)) == want
     assert h.check_login("/nonexistent/claude") == "failed"
+
+@pytest.mark.parametrize("method", ["claudeai", "claude_ai", "ClaudeAI"])
+def test_undocumented_login_names_are_not_a_plan_login(monkeypatch, method):
+    monkeypatch.setattr(h, "_run_claude", lambda *a: json.dumps({"loggedIn": True, "authMethod": method, "apiProvider": "firstParty"}))
+    assert h.check_login("claude") == "signed_out"
 
 def test_jobs_run_only_with_a_plan_login_and_account_details_are_never_logged(fake, wally, monkeypatch):
     msgs = []

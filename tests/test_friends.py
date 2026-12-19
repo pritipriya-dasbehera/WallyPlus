@@ -601,7 +601,7 @@ def test_audit_of_every_use_of_the_transaction_amount():
     other = ("services/statements/", "services/ai/")
     allowed_api = {"routers/money.py", "routers/transactions.py", "routers/data.py", "routers/recurring_transactions.py", "routers/people.py", "routers/friends.py",
                    "routers/accounts.py", "services/ledger.py", "services/friends.py", "services/engine.py", "services/entries.py", "services/sealed_view.py", "demo.py",
-                   "models/transactions.py", "models/recurring_transactions.py", "models/friends.py", "models/accounts.py", "routers/vault.py", "services/vault.py", "routers/budgets.py", "routers/statements.py"}
+                   "models/transactions.py", "models/recurring_transactions.py", "models/friends.py", "models/accounts.py", "routers/vault.py", "services/vault.py", "routers/budgets.py", "routers/statements.py", "routers/mcp.py"}
     found = set()
     for path in (ROOT / "api").rglob("*.py"):
         name = path.relative_to(ROOT / "api").as_posix()

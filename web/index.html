@@ -29,7 +29,7 @@
         review: ["sched", "budget", "pages/review"]
       };
       var page = PAGES[location.pathname.split("/")[1]] || PAGES.dashboard;
-      ["core", "ui", "shell", "accounts", "friends"].concat(page).forEach(function (f) {
+      ["core", "ui", "shell", "accounts", "friends", "statements"].concat(page).forEach(function (f) {
         var l = document.createElement("link");
         l.rel = "modulepreload"; l.href = "/js/" + f + ".js";
         document.head.appendChild(l);

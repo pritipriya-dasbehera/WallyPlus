@@ -8,7 +8,7 @@ when in doubt they hide more:
    limit, both before any masking.
 2. Every email and every `name@handle` goes, name part included.
 3. Every group of digits with 4 or more digits in all goes, however it is split by single spaces,
-   dots, commas, hyphens, slashes, brackets or mask characters (X, *, #).
+   dots, commas, hyphens, slashes, brackets, colons, underscores, bars, plus, equals signs or mask characters (X, *, #).
 4. Every word that mixes letters with 4 or more digits goes.
 5. Only complete valid dates (not right after a label such as a/c or ref) and a lone year 1900-2099 stay.
 6. Words joined by hyphens, slashes or underscores are judged one by one.
@@ -32,7 +32,7 @@ def normalise(text, limit=DEFAULT_LIMIT) -> str:
     if not isinstance(text, str): return ""
     text = unicodedata.normalize("NFKC", text).translate(_DASHES)
     text = _SPACES.sub(" ", text)
-    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs"))
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs", "Cn"))
     text = text.strip()
     return text if limit is None or len(text) <= limit else text[:limit]
 
@@ -57,14 +57,17 @@ def _local_start(s: str, end: int, floor: int) -> int:
 
 # ---- 3. digit groups ------------------------------------------------------------------------------
 _ELEM = r"(?:\d+|[*#\u2022]+|(?<![^\W\d_])[Xx]{2,}(?![^\W\d_]))"
-_CHAIN = re.compile(_ELEM + r"(?:[ .,\-/()]{0,3}" + _ELEM + r")*")
-_SEPARATORS = " .,-/()"
+# Any punctuation a number can be written with between its groups, so 98_76_54_32_10 and 987:654:3210 are one number too
+_CHAIN = re.compile(_ELEM + r"(?:[ .,\-/():_|+=;~\\]{0,3}" + _ELEM + r")*")
+_SEPARATORS = " .,-/():_|+=;~\\"
 # ---- 4. words mixing letters and digits -----------------------------------------------------------
 _IFSC = re.compile(r"[A-Za-z]{4}0[A-Za-z0-9]{6}")  # bank branch codes can hold few digits: hide them anyway
 _WORD = re.compile(r"(?<![^\W_])(?=[^\W_]*\d)(?=[^\W_]*[^\W\d_])[^\W_]+(?![^\W_])")
 # ---- 5. dates, years, labels ----------------------------------------------------------------------
 _DATE_YMD = re.compile(r"(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)")
 _DATE_DMY = re.compile(r"(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?!\d)")
+# A time of day is not a number to hide: 10:30 and 10:30:45, but not 987:654:3210
+_TIME = re.compile(r"(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])")
 _YEAR = re.compile(r"(?:19|20)\d\d")
 _LABEL = re.compile(r"(?i)(?<![^\W_])(?:a/?c|acct?|account|card|ending(?: with| in)?|refs?|reference|utr|upi|rrn|txn|"
                     r"aadhaa?r|pan|no|number|id|cheque|chq)[ .:#\-]*$")
@@ -107,11 +110,10 @@ class Masker:
             j, spaced_after = i + 1, False
             if j < len(s) and s[j] == " ": j, spaced_after = j + 1, True
             m = None
-            if start < local_end:
-                if spaced_before or spaced_after:
-                    m = _HANDLES.match(s, j)          # spaces around @ only for a known handle
-                elif j < len(s):
-                    m = _DOMAIN.match(s, j)
+            if start < local_end and j < len(s):
+                if spaced_before and spaced_after: m = _DOMAIN.match(s, j)   # `ravi @ yapl`: spaces on both sides, any handle
+                elif spaced_before or spaced_after: m = _HANDLES.match(s, j)  # a space on one side only for a known handle
+                else: m = _DOMAIN.match(s, j)
             if m:
                 value = s[start:local_end] + "@" + m.group(0)
                 kind = "email" if "." in m.group(0) else "upi"
@@ -150,8 +152,10 @@ class Masker:
         if not s: return ""
         # Park placeholders already in the text, so masking twice changes nothing.
         s = _PARKED.sub(lambda m: self._park(m.group(0)), s)
-        s = self._digits(self._words(self._emails(s)))
-        return "".join(self._parked[ord(c) - _SENTINEL] if ord(c) >= _SENTINEL else c for c in s)
+        s = self._emails(s)
+        s = _TIME.sub(lambda m: self._park(m.group(0)), s)
+        s = self._digits(self._words(s))
+        return "".join(self._parked[ord(c) - _SENTINEL] if _SENTINEL <= ord(c) < _SENTINEL + len(self._parked) else c for c in s)
 
     @property
     def mapping(self) -> dict:

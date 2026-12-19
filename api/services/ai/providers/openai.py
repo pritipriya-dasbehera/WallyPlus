@@ -15,7 +15,7 @@ class OpenAIProvider(Provider):
         self.model, self.api_key, self.timeout, self.max_tokens = model, api_key, timeout, max_tokens
     def __repr__(self): return f"OpenAIProvider(model={self.model!r})"  # never the key
 
-    def complete(self, prompt: str, schema: dict) -> dict:
+    def complete(self, prompt: str, schema: dict, check_schema: dict | None = None) -> dict:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         body = {
             "model": self.model,
@@ -33,4 +33,4 @@ class OpenAIProvider(Provider):
             raise AIError("bad_answer", "unexpected answer shape")
         if choice.get("finish_reason") == "length":
             raise AIError("bad_answer", "the answer was cut off")
-        return finish(text, schema, nullable_optionals=True)
+        return finish(text, check_schema or schema, nullable_optionals=True)

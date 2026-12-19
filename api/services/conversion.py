@@ -195,6 +195,11 @@ def encryption_blockers(db: Session | None = None) -> list[str]:
             out.append(f"{saved} saved statement password{'s' if saved != 1 else ''} would be lost")
         if formats:
             out.append(f"{formats} remembered statement layout{'s' if formats != 1 else ''} would be lost")
+        # AI suggestions (2.6) for entries that exist: the ones still waiting for an answer. Rows of missing entries are not counted.
+        from ..models.ai import Suggestion
+        waiting = [x for x in db.exec(select(Suggestion).where(Suggestion.status == "open")).all() if x.target_id in live.get(x.target_kind, ())]
+        if waiting:
+            out.append(f"{len(waiting)} AI suggestion{'s' if len(waiting) != 1 else ''} would be lost")
         return out
     finally:
         if own:

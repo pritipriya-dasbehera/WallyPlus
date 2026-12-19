@@ -896,6 +896,8 @@ KEY_WRITE = {
 PUBLIC = {
     ("GET", "/"), ("GET", "/health"), ("GET", "/version"), ("GET", "/auth/status"), ("GET", "/language"), ("GET", "/vault/kdf"),
     ("POST", "/login"), ("POST", "/login/code"), ("POST", "/logout"), ("POST", "/kit/recover"), ("POST", "/kit/password"),
+    # AI: these carry their own secret (the helper's or the MCP token) and answer 404 while that is not set; see tests/test_ai.py
+    ("GET", "/ai/helper/next"), ("GET", "/ai/helper/{job_id}"), ("POST", "/ai/helper/{job_id}/result"), ("POST", "/mcp"), ("GET", "/mcp"),
 }
 FILL = {"transaction_id": "8d4f2a40-0000-4000-8000-000000000001", "recurring_transaction_id": "8d4f2a40-0000-4000-8000-000000000002",
         "year": "2026", "month": "10", "from_year": "2026", "from_month": "01", "to_year": "2026", "to_month": "10",

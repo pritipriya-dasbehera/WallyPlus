@@ -59,7 +59,7 @@ def test_build_provider():
     assert p.name == "openai" and "k" not in repr(p).replace("OpenAIProvider(model='m')", "")
     assert S.build_provider(S.load(env(AI_PROVIDER="anthropic", AI_API_KEY="k", AI_MODEL="m"))).name == "anthropic"
     with pytest.raises(AIError): S.build_provider(S.load({}))
-    with pytest.raises(AIError): S.build_provider(S.load(env(AI_PROVIDER="claude-code", AI_PEOPLE="a", AI_HELPER_TOKEN=TOKEN)))
+    assert S.build_provider(S.load(env(AI_PROVIDER="claude-code", AI_PEOPLE="a", AI_HELPER_TOKEN=TOKEN))).name == "claude-code"
 
 import pytest
 

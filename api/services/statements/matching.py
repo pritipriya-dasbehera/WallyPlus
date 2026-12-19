@@ -98,13 +98,14 @@ def recompute(st, rows: list[StatementRow], kind: str | None) -> None:
     the file proved (columns, mark, text) stays; the rest is worked out from the balances again."""
     from .finish import finish
     ordered = sorted((r for r in rows if r.from_file), key=lambda r: r.position)
-    proven = ("columns", "mark", "column", "text")
+    proven = ("columns", "mark", "column", "text", "row")   # "row": the person answered for this one row
     prows = []
     for r in ordered:
         keep = r.direction_source in proven
+        conflict = r.direction_source == "conflict"   # stays unsettled until the person answers that row
         prows.append(Row(date=r.file_date or r.date, name=r.raw_name, raw=r.raw, amount=r.file_amount if r.file_amount is not None else r.amount,
                          direction=r.direction if keep else "", balance=r.balance, refs=list(r.refs),
-                         direction_source=r.direction_source if keep else "", sign=r.sign, position=r.position, account=r.account_hint))
+                         direction_source=r.direction_source if keep or conflict else "", sign=r.sign, position=r.position, account=r.account_hint))
     ps = ParsedStatement(rows=prows, opening=st.opening, closing=st.closing, unread=[None] * len(st.unread or []))
     ps.warnings = []
     finish(ps, st.answers.get("unmarked"), kind if kind in ACCOUNT_KINDS else None)
@@ -121,7 +122,11 @@ def recompute(st, rows: list[StatementRow], kind: str | None) -> None:
         if r.type in ("expense", "income") and r.direction in ("in", "out"):
             want = "income" if r.direction == "in" else "expense"
             if r.type != want:   # also a type the user chose: the direction the file proves wins
-                r.type, r.filled = want, {**r.filled, "type": "file"}
+                chosen = r.filled.get("type") == "user"
+                r.type, r.filled = want, {**r.filled, "type": "check" if chosen else "file"}   # a changed choice is shown to confirm
+                if chosen and r.filled.get("category") == "user":   # a category picked for the other kind of row may not fit
+                    r.category = ""
+                    r.filled = {k: v for k, v in r.filled.items() if k != "category"}
 
 
 _BALANCE_WARNINGS = ("The balances ", "The first balance ", "The last balance ", "The dates are not in order", "The rows belong to different accounts")
@@ -294,7 +299,7 @@ def _fill(r, rules, past, acct, accounts, friends, db) -> None:
     f = dict(r.filled)
     if r.direction in ("in", "out") and f.get("type") != "user":
         r.type = "income" if r.direction == "in" else "expense"
-        f["type"] = "file"
+        f["type"] = "check" if f.get("type") == "check" else "file"   # "check": the person's own type was overruled, till they look
     text = f"{r.raw_name} {r.raw}"
     if f.get("type") != "user" and f.get("other") != "user" and r.direction in ("in", "out"):
         _suggest_transfer(r, f, text, acct, accounts, friends, db)
@@ -417,7 +422,7 @@ def attention(r: StatementRow, accounts_exist: bool, friends: set[str]) -> list[
         return out
     if r.type in ("expense", "income") and r.direction in ("in", "out") and r.type != ("income" if r.direction == "in" else "expense"):
         out.append("confirm")   # the type contradicts the direction: shown as "Check the type"
-    if r.filled.get("type") == "suggest" and "confirm" not in out:
+    if r.filled.get("type") in ("suggest", "check") and "confirm" not in out:
         out.append("confirm")
     if r.type == "transfer":
         if not (r.other_account or r.other_friend):

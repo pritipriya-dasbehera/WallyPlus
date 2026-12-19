@@ -10,7 +10,9 @@ def _no_constant(name):
 
 class Provider:
     name = ""
-    def complete(self, prompt: str, schema: dict) -> dict:
+    def complete(self, prompt: str, schema: dict, check_schema: dict | None = None) -> dict:
+        """`schema` is what the model is asked for; the answer is checked against `check_schema` when given (a looser one,
+        so one bad value does not lose the whole answer: Wally checks each value itself)."""
         raise NotImplementedError
     def ping(self) -> None:
         """Test connection: a fixed tiny request that holds no household data."""

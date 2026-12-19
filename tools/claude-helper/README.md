@@ -17,8 +17,8 @@ Python standard library only.
   `--safe-mode` turns off CLAUDE.md, plugins, skills and custom commands. Your own settings are never edited.
 - It runs in a fresh empty folder under `~/.cache/wally-claude-helper` (not the shared `/tmp`), with a time
   limit. Cancelling in Wally, the time limit, Ctrl+C and `systemctl stop` all stop Claude and anything it started.
-- Before each job the helper runs `claude auth status` and goes on only for a claude.ai plan login or a
-  plan token. If the plan login has expired, Claude Code could otherwise fall back to another saved login
+- Before each job the helper runs `claude auth status` and goes on only for a claude.ai plan login (`authMethod` `claude.ai`) or a
+  plan token (`oauth_token`). If the plan login has expired, Claude Code could otherwise fall back to another saved login
   that is billed separately. The output holds account details, so only two fields are read and nothing is
   logged. Anything else is reported to Wally as "signed out".
 - Claude only receives an allowlist of environment variables (home, path, language, proxy and certificate
@@ -26,6 +26,8 @@ Python standard library only.
   Code would bill the key instead of your plan. `--bare` is not used because it ignores the plan login.
   Note that proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) are passed on to Claude Code, and a
   proxy address can contain a username and password. Keep them out of the helper's environment unless you need them.
+- Every run uses `--model haiku --effort high`. To change that, set `CLAUDE_MODEL` and `CLAUDE_EFFORT` (low, medium, high,
+  xhigh or max) in the helper's `.env`; a value that does not look right is ignored and the default is used.
 - At start, and whenever Claude Code's version changes, the helper checks that `claude --help` defines every
   option above, and refuses to run if one is missing.
 - It refuses to run as root.
@@ -62,7 +64,7 @@ same command again to renew it. Do not run `claude auth status` in a shared term
 ## Messages you may see in Wally
 
 - Helper not running: nothing polled Wally recently. Start the service.
-- Signed out: run `claude` on the server and sign in again.
+- Signed out: the helper's own login ended. Sign in again with the one-time sign-in command above (the one with `CLAUDE_CONFIG_DIR`), not with a plain `claude` in your own terminal, which only renews your normal login.
 - Limit reached (for example "You've hit your session limit"): your plan's usage limit. Try later. Rows already filled in stay.
 
 ## Protocol with Wally (all with `Authorization: Bearer <token>`)

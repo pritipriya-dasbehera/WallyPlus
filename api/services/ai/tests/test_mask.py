@@ -30,6 +30,9 @@ HIDDEN = [
     ("987\u201165\u200443210", "987"), ("a/c 2025", "2025"), ("ref 2025-01-15", "2025-01-15"),
     ("Debit card 2025-01-15 Cafe", "2025-01-15"), ("1,2,3,4", "1,2"), ("(022) 2345 6789", "2345"),
     ("ab12cd34", "ab12cd34"), ("Txn9999X", "9999"), ("x\x00 9876543210", "9876543210"),
+    # Other punctuation between the digit groups, and an unlisted handle with spaces around the @ (review of track B)
+    ("98_76_54_32_10", "98_76"), ("987:654:3210", "654"), ("98|76|54|32|10", "76"), ("98+76+54+32+10", "76"),
+    ("98=76=54=32=10", "76"), ("98;76;54;32;10", "76"), ("ravi @ yapl", "ravi"), ("pay ravi @ yapl now", "yapl"),
 ]
 
 @pytest.mark.parametrize("text,secret", HIDDEN)
@@ -176,3 +179,16 @@ def test_generated_words_around_values_stay_readable():
         before = " ".join(rnd.choice(["Paid", "Cafe", "Coffee", "shop", "Ravi", "Kumar"]) for _ in range(2))
         shown, _ = gen_phone(rnd)
         assert mask(f"{before} {shown}").startswith(before + " ")
+
+
+def test_characters_that_are_not_assigned_cannot_crash_the_masker():
+    # U+FFFFE and U+10FFFF (and a private-use one) used to point past the list of hidden values
+    for ch in ("\U000ffffe", "\U0010ffff", "\U000f0005", "\U000f0000"):
+        out = mask(f"Pay {ch}ravi@ybl {ch} 9876543210 {ch}")
+        assert "ravi" not in out and "9876543210" not in out and ch not in out
+    assert normalise("a\U0010ffffb") == "ab"
+
+def test_a_time_of_day_is_kept_but_a_colon_separated_number_is_not():
+    assert mask("Paid at 10:30") == "Paid at 10:30"
+    assert mask("Paid 10:30:45 ok") == "Paid 10:30:45 ok"
+    assert "654" not in mask("987:654:3210") and "3210" not in mask("ref 987:654:3210")

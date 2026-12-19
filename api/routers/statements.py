@@ -189,7 +189,7 @@ def _kind_of(db: Session, st: Statement, rows: list[StatementRow]) -> str | None
 def _row_out(r: StatementRow, accounts_exist: bool, friends: set[str]) -> dict:
     why = matching.attention(r, accounts_exist, friends)
     return {"id": r.id, "position": r.position, "raw": r.raw, "raw_name": r.raw_name, "direction": r.direction, "direction_source": r.direction_source,
-            "answered": r.direction_source == "user", "balance": None if r.balance is None else str(r.balance), "refs": r.refs, "account_hint": r.account_hint,
+            "answered": r.direction_source in ("user", "row"), "balance": None if r.balance is None else str(r.balance), "refs": r.refs, "account_hint": r.account_hint,
             "from_file": r.from_file, "date": r.date.isoformat() if r.date else None, "name": r.name, "amount": str(r.amount), "type": r.type,
             "account_id": r.account_id, "other_account": r.other_account, "other_friend": r.other_friend, "category": r.category, "tags": r.tags or [],
             "person_id": r.person_id, "shared": r.shared, "friend_shares": r.friend_shares, "settles": r.settles, "note": r.note, "status": r.status,
@@ -198,9 +198,11 @@ def _row_out(r: StatementRow, accounts_exist: bool, friends: set[str]) -> dict:
 
 
 def _counts(rows: list[StatementRow], accounts_exist: bool, friends: set[str]) -> dict:
-    out = {"rows": len(rows), "attention": 0, "new": 0, "matched": 0, "possible": 0, "skipped": 0, "add": 0, "transfers": 0}
+    out = {"rows": len(rows), "attention": 0, "new": 0, "matched": 0, "possible": 0, "skipped": 0, "add": 0, "transfers": 0, "ai": 0}
     for r in rows:
         out[r.status] = out.get(r.status, 0) + 1
+        if "ai" in (r.filled or {}).values():
+            out["ai"] += 1      # rows AI filled in (stage 5)
         if matching.attention(r, accounts_exist, friends):
             out["attention"] += 1
         if r.action == "add":
@@ -579,13 +581,11 @@ def _apply(db: Session, st: Statement, r: StatementRow, body: RowEdit, sent: set
         r.friend_shares, f["friend_shares"] = shares or None, "user"
     if "settles" in sent:
         r.settles, f["settles"] = body.settles or None, "user"
-    if "direction" in sent and body.direction and not r.from_file:
-        r.direction, r.direction_source = body.direction, "user"
-        if "type" not in sent:
+    if "direction" in sent and body.direction and (not r.from_file or r.direction not in ("in", "out")):
+        # a row of the file the file did not settle is the person's own answer for that row ("row"), and recompute keeps it
+        r.direction, r.direction_source = body.direction, "row" if r.from_file else "user"
+        if "type" not in sent and r.type in ("expense", "income"):
             r.type = "income" if body.direction == "in" else "expense"
-        kinds.add("direction")
-    elif "direction" in sent and body.direction and r.direction not in ("in", "out"):
-        r.direction, r.direction_source = body.direction, "user"   # a single row the file did not settle
         kinds.add("direction")
     if "action" in sent and body.action is not None:
         r.action, f["action"] = body.action, "user"
@@ -659,7 +659,8 @@ def bulk_rows(statement_id: str, body: BulkEdit, db: Annotated[Session, Depends(
     wanted = body.changes.type if "type" in sent else None
     for r in chosen:
         # A type that contradicts what the file proves is skipped for that row, and the rest are changed
-        if wanted in ("expense", "income") and r.direction in ("in", "out") and wanted != ("income" if r.direction == "in" else "expense"):
+        now = body.changes.direction if "direction" in sent and body.changes.direction and (not r.from_file or r.direction not in ("in", "out")) else r.direction
+        if wanted in ("expense", "income") and now in ("in", "out") and wanted != ("income" if now == "in" else "expense"):
             skipped += 1
             continue
         _apply(db, st, r, body.changes, sent)
@@ -832,7 +833,7 @@ def commit(statement_id: str, db: Annotated[Session, Depends(get_session)], acto
             r.result_kind, r.result_id, r.result = "transaction", tx.id.hex, {"fp": _fingerprint(tx), "refs": refs}
             made_tx.add(tx.id.hex)
             created += 1
-            if learned and r.filled.get("category") == "user":
+            if learned and r.filled.get("category") in ("user", "ai"):   # AI's category counts too, so the same payee needs no AI next time
                 learn_rule(db, tx)
         elif r.action == "add":
             data = _transfer_data(r)

@@ -9,6 +9,8 @@ Standard library only. Settings come from the environment or from a `.env` next 
   WALLY_HELPER_URL        where Wally is, for example http://127.0.0.1:8080
   WALLY_AI_HELPER_TOKEN   the token shared with Wally (32+ characters)
   CLAUDE_BIN              optional, full path of the claude program (default: found on PATH)
+  CLAUDE_MODEL            optional, the model every run uses (default haiku)
+  CLAUDE_EFFORT           optional, low, medium, high, xhigh or max (default high)
   WALLY_HELPER_WORK       optional, where each run's empty folder is made (default ~/.cache/wally-claude-helper)
 """
 import http.client
@@ -31,7 +33,7 @@ import urllib.request
 # option could silently leave hooks, tools or MCP servers switched on.
 REQUIRED_FLAGS = ("--print", "--output-format", "--json-schema", "--tools", "--strict-mcp-config",
                   "--mcp-config", "--permission-mode", "--no-session-persistence",
-                  "--safe-mode", "--restricted", "--settings", "--disable-slash-commands")
+                  "--safe-mode", "--restricted", "--settings", "--disable-slash-commands", "--model", "--effort")
 # Only these variables reach Claude. An allowlist, so a key variable we did not think of (or the
 # helper token) can never reach it: with a key, Claude Code would bill the key instead of the plan.
 ENV_ALLOW = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ", "CLAUDE_CONFIG_DIR",
@@ -63,6 +65,17 @@ def load_dotenv(path: str, env=os.environ):
         v = v.strip().strip('"').strip("'")
         env.setdefault(k.strip(), v)
 
+DEFAULT_MODEL, DEFAULT_EFFORT = "haiku", "high"
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")
+
+def model_and_effort(env=None) -> tuple:
+    """The model and effort of every run: haiku and high unless .env says otherwise. A value that does not look
+    right is ignored (the default is used), so a typo cannot put a stray word on the command line."""
+    env = os.environ if env is None else env
+    model, effort = (env.get("CLAUDE_MODEL") or "").strip(), (env.get("CLAUDE_EFFORT") or "").strip().lower()
+    return (model if _MODEL.match(model) else DEFAULT_MODEL), (effort if effort in EFFORTS else DEFAULT_EFFORT)
+
 def claude_args(schema: dict) -> list:
     """The exact arguments of a run. The prompt goes on standard input, never in the arguments.
 
@@ -70,7 +83,8 @@ def claude_args(schema: dict) -> list:
     block) and drops the code-running tools; --safe-mode turns off CLAUDE.md, plugins, skills and commands;
     --settings repeats "no hooks" in case a managed hook setting is the only thing left; safe mode does
     not cover built-in skills, so --disable-slash-commands stays."""
-    return ["-p", "--output-format", "json", "--json-schema", json.dumps(schema),
+    model, effort = model_and_effort()
+    return ["-p", "--model", model, "--effort", effort, "--output-format", "json", "--json-schema", json.dumps(schema),
             "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
             "--permission-mode", "dontAsk", "--no-session-persistence",
             "--safe-mode", "--restricted", "--settings", '{"disableAllHooks":true}',
@@ -102,7 +116,7 @@ def check_flags(claude: str) -> str:
     missing = [f for f in REQUIRED_FLAGS if f not in have]
     return f"this Claude Code does not support: {', '.join(missing)}" if missing else ""
 
-PLAN_METHODS = {"claude.ai", "claudeai", "claude_ai", "oauth_token"}  # a claude.ai plan login or a plan token
+PLAN_METHODS = {"claude.ai", "oauth_token"}  # a claude.ai plan login or a plan token (the two values Claude Code documents)
 
 def check_login(claude: str) -> str:
     """'' when Claude Code is signed in with a plan login; 'signed_out' when not signed in or the login would be
@@ -135,7 +149,7 @@ class Guard:
 _SIGNED_OUT = re.compile(r"not logged in|/login|login (?:expired|reached)|invalid api key|authentication|sign in|signed out|oauth token|"
                          r"credentials|unauthorized|\b401\b")
 # Only the plan limits and rate limits. "Context limit reached" is a failure of the job, not of the plan.
-_LIMIT = re.compile(r"usage limit|session limit|weekly limit|\d-hour limit|hit your limit|rate.?limit|out of extra usage|"
+_LIMIT = re.compile(r"usage limit|session limit|weekly limit|monthly (?:spend )?limit|spend limit|\d-hour limit|hit your (?:\w+ ){0,4}limit|rate.?limit|out of extra usage|"
                     r"\bresets? (?:at )?\d|\bresets? (?:mon|tue|wed|thu|fri|sat|sun)|too many requests|overloaded|\b429\b|quota")
 
 def classify(text: str) -> str:

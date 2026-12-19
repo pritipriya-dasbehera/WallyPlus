@@ -51,3 +51,12 @@
 .st-filters .w-seg{max-width:100%;overflow-x:auto}
 .st-card .w-amt{white-space:nowrap}
 @media (max-width:767px){.st-wrap{padding-inline:0}.st-dl{grid-template-columns:1fr 1fr}.st-addbar{bottom:76px}}
+/* AI help (stage 5): the bar over the rows, the mark on a row AI filled in, and the example of what is sent */
+.st-aibar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.st-aibar svg.i,.st-ai svg.i,.st-ai-note svg.i{width:14px;height:14px;vertical-align:-2px;margin-inline-end:4px}
+.st-ai{display:inline-flex;align-items:center;gap:2px;margin-inline-start:6px;padding:0 6px;border-radius:9px;background:var(--w-accent-soft);color:var(--w-accent-ink);font-size:var(--fs-cap)}
+.st-ainote{display:block;color:var(--w-ink3);font-size:var(--fs-cap)}
+.ai-pre{max-height:40vh;overflow:auto;white-space:pre-wrap;word-break:break-word;padding:10px;border-radius:var(--r-card);background:var(--w-panel);font-size:var(--fs-foot)}
+.ai-sug{display:grid;gap:6px;padding:10px 0;border-top:1px solid var(--w-line2)}
+.ai-sug .st-qa{align-items:center}
+.ai-sug.stale{opacity:.6}

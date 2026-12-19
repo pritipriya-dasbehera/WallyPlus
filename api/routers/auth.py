@@ -322,6 +322,9 @@ def auth_status(
         # sign-in page shows the server command instead (encrypting always makes one).
         "kit": _kit_made(db) if signin else None,
         "onboarded": flag(db, "ONBOARDED"),
+        # Optional AI help is set up on the server (and the household is not encrypted): the app then offers its buttons
+        "ai": _ai_on(db, actor),
+        "ai_setup": bool(_ai_provider()) and not STATE.get("vault"),   # set up, maybe not completely: Settings then lists AI help
         # The upgrade from 1.x: the welcome to 2.0, once for each person
         "upgrade": _upgrade_report(db, actor) if actor is not None else None,
         "demo": os.getenv("DEMO", "false").lower() == "true",
@@ -329,6 +332,21 @@ def auth_status(
         "version": VERSION,
         "language": config(db, "LANGUAGE", "en"),
     }
+
+def _ai_provider() -> str:
+    from ..services.ai import settings as ai_settings
+    return ai_settings.load().provider
+
+def _ai_on(db: Session, actor: Actor | None) -> bool:
+    """AI help is set up, the household is not encrypted, and this person may use it (Claude Code is for named people only, and
+    only where sign-in makes "who" something to trust)."""
+    from ..models.people import Person
+    from ..services.ai import settings as ai_settings
+    s = ai_settings.load()
+    if not s.enabled or STATE.get("vault") or actor is None: return False
+    if s.provider != "claude-code": return True
+    person = db.get(Person, actor.person_id) if actor.person_id is not None else None
+    return bool(person and actor.via == "session" and flag(db, "LOGIN_PAGE") and s.allows(person.name))
 
 def _kit_made(db: Session) -> str | None:
     from .kit import kit_made
