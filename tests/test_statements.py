@@ -49,9 +49,9 @@ def row_of(st, text):
 
 
 def settle(client, st_id):
-    """Fill what the scratch pad asks for so the statement can be added: a category for every row that needs one."""
+    """Give every row without a category one (a blank one would be added as Uncategorised, not refused)."""
     st = client.get(f"/statements/{st_id}").json()
-    ids = [r["id"] for r in st["rows_list"] if "category" in r["attention"]]
+    ids = [r["id"] for r in st["rows_list"] if r["type"] != "transfer" and not r["category"]]
     if ids:
         r = client.post(f"/statements/{st_id}/rows/bulk", json={"ids": ids, "changes": {"category": "Food"}})
         assert r.status_code == 200, r.text
@@ -67,7 +67,7 @@ def test_upload_changes_no_figure_until_added(client):
     st = r.json()
     assert st["status"] == "review" and len(st["rows_list"]) == 4
     assert ledger_count(client) == before and client.get("/transfers").json() == []
-    assert st["counts"]["attention"] == 4   # every row still needs a category
+    assert st["counts"]["attention"] == 0   # a blank category is not flagged: it is added as Uncategorised
     st = settle(client, st["id"])
     assert st["counts"]["attention"] == 0 and ledger_count(client) == before
 
@@ -106,8 +106,13 @@ def test_commit_adds_everything_once_and_undo_takes_it_back(client):
 def test_commit_is_all_or_nothing(client):
     a = account(client, "Bank")
     st = up(client, csv(), account_id=a["id"]).json()
+    # one bad row among good ones: it is refused and the good ones are not added either
+    bad = row_of(st, "SWIGGY")
+    assert client.put(f"/statements/{st['id']}/rows/{bad['id']}", json={"account_id": None}).status_code == 200
+    ids = [r["id"] for r in st["rows_list"] if r["id"] != bad["id"] and r["type"] != "transfer"]
+    client.post(f"/statements/{st['id']}/rows/bulk", json={"ids": ids, "changes": {"category": "Food"}})
     r = client.post(f"/statements/{st['id']}/commit")
-    assert r.status_code == 409 and r.json()["detail"]["rows"]
+    assert r.status_code == 409 and bad["id"] in r.json()["detail"]["rows"]
     assert ledger_count(client) == 0 and client.get("/transfers").json() == []
 
 
@@ -724,3 +729,94 @@ def test_a_renamed_parser_keeps_what_was_stored_under_its_old_id(client):
     # a client that still asks for the old id gets the same reader, and the file still re-reads
     r = client.put(f"/statements/{st['id']}", json={"parser": "upi_history_pdf"})
     assert r.status_code == 200 and r.json()["parser"] == "bhim_pdf" and len(r.json()["rows_list"]) == 3
+
+
+# ---------- statement fixes 2: uncategorised, "not the same", wider hand-typed match ----------
+def test_a_blank_category_is_added_as_uncategorised_and_not_learned(client):
+    a = account(client, "Bank", last4="4321")
+    st = up(client, csv(), account_id=a["id"]).json()
+    assert st["counts"]["attention"] == 0 and all("category" not in r["attention"] for r in st["rows_list"])
+    swiggy = row_of(st, "SWIGGY")
+    # one the user types over is learned as before; the ones left blank are not
+    client.put(f"/statements/{st['id']}/rows/{swiggy['id']}", json={"category": "Food"})
+    assert client.post(f"/statements/{st['id']}/commit").status_code == 200
+    cats = {t["name"]: t["category"] for t in client.get("/transactions").json()}
+    assert cats["Swiggy"] == "Food" and "Uncategorised" in cats.values()
+    assert "Uncategorised" in client.get("/categories").json()
+    learned = [r for r in client.get("/rules").json() if r["learned"]]
+    assert learned and all(r["category"] != "Uncategorised" for r in learned)
+    # an entry added as Uncategorised can be changed later like any other
+    tx = next(t for t in client.get("/transactions").json() if t["category"] == "Uncategorised")
+    assert client.put(f"/transactions/{tx['id']}", json={"category": "Food"}).status_code == 200
+
+
+def test_typing_uncategorised_is_not_learned_either(client):
+    a = account(client, "Bank", last4="4321")
+    st = up(client, csv(), account_id=a["id"]).json()
+    swiggy = row_of(st, "SWIGGY")
+    client.put(f"/statements/{st['id']}/rows/{swiggy['id']}", json={"category": "Uncategorised"})
+    assert client.post(f"/statements/{st['id']}/commit").status_code == 200
+    assert not [r for r in client.get("/rules").json() if r["learned"] and r["category"] == "Uncategorised"]
+
+
+def test_not_the_same_copies_the_category_of_the_entry_it_was_taken_for(client):
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Cash stuff")
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    assert atm["status"] == "possible" and atm["match_id"] and "category" not in atm["attention"] and atm["category"] == ""
+    got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"action": "add", "type": "expense"}).json()["row"]
+    assert got["category"] == "Cash stuff" and got["filled"]["category"] == "match" and got["attention"] == []
+
+
+def test_not_the_same_keeps_a_category_the_user_typed(client):
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Cash stuff")
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"category": "Mine"})
+    got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"action": "add", "type": "expense"}).json()["row"]
+    assert got["category"] == "Mine"
+
+
+def test_a_hand_typed_entry_with_the_same_amount_nearby_is_asked_about(client):
+    a = account(client, "Bank")
+    # same amount, two days off and a different name: asked about, never matched by itself
+    expense(client, name="Rent top-up", amount="250.00", date="2025-03-03", account_id=a["id"], category="Home")
+    st = up(client, csv(), account_id=a["id"]).json()
+    row = row_of(st, "SWIGGY")
+    assert row["status"] == "possible" and row["action"] == "" and "possible" in row["attention"]
+    assert "Typed by hand: same amount within 3 days." in row["reason"]
+
+
+def test_a_sure_match_is_not_lost_to_an_earlier_guess(client):
+    a = account(client, "Bank")
+    # the guess (a different name, 2 days off) comes first in the file; the sure match (similar name) is the same entry
+    tx = expense(client, name="Swiggy", amount="250.00", date="2025-03-03", account_id=a["id"], category="Food")
+    rows = [("02/03/2025", "UPI/DR/412345678911/OTHER THING/o@ybl", "250.00", "", "9,750.00"),
+            ("03/03/2025", "UPI/DR/412345678912/SWIGGY/s@ybl", "250.00", "", "9,500.00")]
+    st = up(client, csv(rows), account_id=a["id"]).json()
+    sure = row_of(st, "SWIGGY")
+    assert sure["status"] == "matched" and sure["match_id"] == tx["id"].replace("-", "")
+    guess = row_of(st, "OTHER THING")
+    assert guess["status"] == "new"   # the entry is the sure match's; the guess did not take it first
+
+
+def test_uncategorised_is_no_past_answer_and_not_copied(client):
+    a = account(client, "Bank")
+    expense(client, name="Swiggy", amount="99.00", date="2024-01-01", account_id=a["id"], category="Uncategorised")
+    st = up(client, csv(), account_id=a["id"]).json()
+    assert row_of(st, "SWIGGY")["category"] == ""
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Uncategorised")
+    atm = row_of(st, "ATM")
+    got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"action": "add", "type": "expense"}).json()["row"]
+    assert got["category"] == ""
+
+
+def test_not_the_same_copies_person_and_tags(client):
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Misc", tags=["trip"])
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"action": "add", "type": "expense"}).json()["row"]
+    assert got["tags"] == ["trip"] and got["filled"]["tags"] == "match"

@@ -37,6 +37,15 @@ ok((await phone.$$(".st-card")).length === 2, "phone: two cards");
 ok(!(await phone.$eval(".st-tablew", (e) => e.offsetParent !== null)), "phone: the table is hidden");
 await shot(phone, "detail-phone-dark");
 
+// phone cards are searched too
+await phone.click("#st-q");
+await phone.keyboard.type("tea");
+await phone.waitForTimeout(400);
+ok((await phone.$$(".st-card")).length === 1, "phone: the search filters the cards");
+await phone.fill("#st-q", "");
+await phone.waitForTimeout(400);
+ok((await phone.$$(".st-card")).length === 2, "phone: clearing brings the cards back");
+
 // the PC: a separate session finishes it
 const pc = await open("desktop", "/statements/" + id, "light");
 await pc.waitForSelector("tr.st-r");
@@ -50,6 +59,19 @@ ok(await pc.evaluate(() => window.__tbl === document.querySelector(".st-table") 
 await shot(pc, "ticked-pc-light");
 await pc.click('[data-bulk="clear"]');
 ok(await pc.evaluate(() => window.__tbl === document.querySelector(".st-table") && !document.querySelector(".st-bulk") && !document.querySelector("[data-sel]:checked")), "Clear unticks without a redraw");
+// the search box filters the rows, keeps its focus, and clearing brings them all back
+await pc.click("#st-q");
+await pc.keyboard.type("tea");
+await pc.waitForTimeout(400);
+ok((await pc.$$("tr.st-r")).length === 1 && /TEA/i.test(await pc.innerText("tr.st-r")) && await pc.evaluate(() => document.activeElement.id === "st-q" && document.activeElement.value === "tea"), "typing in the search box filters the rows and keeps the focus");
+await pc.fill("#st-q", "");
+await pc.waitForTimeout(400);
+ok((await pc.$$("tr.st-r")).length === 2, "clearing the search brings every row back");
+await pc.fill("#st-q", "60");
+await pc.waitForTimeout(400);
+ok((await pc.$$("tr.st-r")).length === 1 && /PAPER/i.test(await pc.innerText("tr.st-r")), "the search matches the amount");
+await pc.fill("#st-q", "");
+await pc.waitForTimeout(400);
 const before = (await api(pc, "/ledger")).j.rows.length;
 for (const n of [1, 2]) {
   const sel = `tr.st-r:nth-child(${n}) [data-f="category"]`;

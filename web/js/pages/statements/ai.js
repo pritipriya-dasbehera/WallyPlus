@@ -30,7 +30,7 @@ export function bar() {
       '</div><div class="st-qa"><button type="button" class="w-btn ghost" data-ai="cancel">' + esc(t("Cancel")) + "</button></div></section>";
   }
   return '<section class="ac-card st-aibar"><div><b>' + icon("l-sparkles") + esc(t("AI help")) + "</b><span class=\"st-muted\"> · " +
-    esc(c.ai ? tn(c.ai, "{n} row filled in by AI. Check it, then add.", "{n} rows filled in by AI. Check them, then add.") : t("Fills in categories, names and notes for the rows that need attention. You check every row.")) + '</span></div>' +
+    esc(c.ai ? tn(c.ai, "{n} row filled in by AI. Check it, then add.", "{n} rows filled in by AI. Check them, then add.") : t("Fills in categories, names and notes for the rows without them. You check every row.")) + '</span></div>' +
     '<div class="st-qa"><button type="button" class="w-btn ghost" data-ai="fill">' + esc(n ? tn(n, "Fill in {n} selected row with AI", "Fill in {n} selected rows with AI") : t("Fill in with AI")) + "</button>" +
     (c.ai ? '<button type="button" class="w-btn ghost" data-ai="accept-all">' + esc(t("Keep all")) + '</button><button type="button" class="w-btn ghost" data-ai="undo-all">' + esc(t("Undo all AI values")) + "</button>" : "") +
     "</div></section>";

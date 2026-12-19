@@ -176,7 +176,7 @@ def test_an_encrypted_household_has_none_of_it(make_client, monkeypatch):
 def test_fill_in_marks_rows_and_adds_nothing(client, monkeypatch):
     fake = ready(client, monkeypatch)
     st = statement(client)
-    assert st["counts"]["attention"] == 4 and st["counts"]["ai"] == 0
+    assert st["counts"]["attention"] == 0 and st["counts"]["ai"] == 0   # a blank category is not flagged any more
     before = ledger_count(client)
     r = run_fill(client, st["id"])
     assert r.json()["total"] == 4

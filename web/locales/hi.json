@@ -2008,5 +2008,7 @@
  "Rows that name no account": "बिना खाते वाली पंक्तियाँ",
  "Same as an existing entry": "मौजूदा प्रविष्टि जैसा ही",
  "This file names the account of each payment. Say which of yours each one is.": "यह फ़ाइल हर भुगतान का खाता बताती है। बताइए कि हर एक आपका कौन-सा खाता है।",
- "To record as": "इस रूप में दर्ज करें"
+ "To record as": "इस रूप में दर्ज करें",
+ "Uncategorised": "अवर्गीकृत",
+ "Fills in categories, names and notes for the rows without them. You check every row.": "जिन पंक्तियों में श्रेणी, नाम और नोट नहीं हैं, उन्हें भरता है। हर पंक्ति आप खुद जाँचते हैं।"
 }

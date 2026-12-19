@@ -2008,5 +2008,7 @@
  "Rows that name no account": "Zeilen ohne Kontoangabe",
  "Same as an existing entry": "Wie ein vorhandener Eintrag",
  "This file names the account of each payment. Say which of yours each one is.": "Diese Datei nennt das Konto jeder Zahlung. Sag, welches deiner Konten jeweils gemeint ist.",
- "To record as": "Erfassen als"
+ "To record as": "Erfassen als",
+ "Uncategorised": "Ohne Kategorie",
+ "Fills in categories, names and notes for the rows without them. You check every row.": "Füllt Kategorien, Namen und Notizen für Zeilen, die keine haben. Du prüfst jede Zeile."
 }

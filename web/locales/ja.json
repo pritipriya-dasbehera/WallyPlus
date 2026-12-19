@@ -1901,5 +1901,7 @@
  "Rows that name no account": "口座の記載がない行",
  "Same as an existing entry": "既存の取引と同じ",
  "This file names the account of each payment. Say which of yours each one is.": "このファイルには各支払いの口座が書かれています。それぞれがどの口座か選んでください。",
- "To record as": "記録する種類"
+ "To record as": "記録する種類",
+ "Uncategorised": "未分類",
+ "Fills in categories, names and notes for the rows without them. You check every row.": "カテゴリ、名前、メモのない行を埋めます。各行はあなたが確認します。"
 }

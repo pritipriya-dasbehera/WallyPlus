@@ -1,6 +1,7 @@
 /* Statements: the list, the scratch pad (a table on a PC, cards on a phone) and the mapping view. Built on Accounts' page. */
 .st-page,.st-wrap{display:grid;gap:16px;margin-top:8px}
 .st-wrap{max-width:1180px}
+.st-list{display:contents}
 .st-up{display:grid;gap:12px;max-width:760px}
 .st-badge{display:inline-block;min-width:18px;padding:0 6px;margin-inline-start:6px;border-radius:9px;background:var(--w-accent);color:var(--w-on-accent);font-size:11px;text-align:center}
 .st-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0}

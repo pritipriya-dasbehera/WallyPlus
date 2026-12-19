@@ -38,7 +38,7 @@ def _s(**props):
 
 
 TOOLS = [
-    {"name": "list_statements", "description": "The statements waiting in the scratch pad, with how many rows need attention.",
+    {"name": "list_statements", "description": "The statements waiting in the scratch pad, with how many rows need attention (rows with no category are not counted; get_rows lists them too).",
      "inputSchema": _s()},
     {"name": "get_rows", "description": "Rows of one unfinished statement (text is masked: numbers and ids are hidden). Counts towards the daily limit.",
      "inputSchema": {**_s(statement_id={"type": "string"}, only_attention={"type": "boolean"}, offset={"type": "integer", "minimum": 0},
@@ -104,7 +104,8 @@ def tool_get_rows(db, a, s):
     exist, friends = sr._ctx(db)
     rows = sr._rows(db, st)
     if a.get("only_attention", True):
-        rows = [r for r in rows if sr.matching.attention(r, exist, friends)]
+        # a row with no category needs no attention any more (it is added as Uncategorised), but is still one AI can fill in
+        rows = [r for r in rows if sr.matching.attention(r, exist, friends) or "category" in tasks.wants(r, False, lambda fid: False)]
     page = rows[offset:offset + limit]
     _count(db, len(page), s)
     m = Masker()

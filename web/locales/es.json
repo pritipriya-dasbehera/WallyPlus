@@ -2116,5 +2116,7 @@
  "Rows that name no account": "Filas sin cuenta indicada",
  "Same as an existing entry": "Igual que una entrada existente",
  "This file names the account of each payment. Say which of yours each one is.": "Este archivo indica la cuenta de cada pago. Di cuál de las tuyas es cada una.",
- "To record as": "Se registra como"
+ "To record as": "Se registra como",
+ "Uncategorised": "Sin categoría",
+ "Fills in categories, names and notes for the rows without them. You check every row.": "Rellena categorías, nombres y notas de las filas que no los tienen. Tú revisas cada fila."
 }

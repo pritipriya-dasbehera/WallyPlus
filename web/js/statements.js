@@ -16,7 +16,7 @@ export async function loadCount() {
 /* Why a row can't be added yet, in words */
 export const WHY = () => ({
   direction: t("Money in or out?"), account: t("Choose the account"), possible: t("Is it already in Wally?"), confirm: t("Check the type"),
-  other: t("Choose the other side"), category: t("Pick a category"), amount: t("Check the amount"), undecided: t("Decide what to do"),
+  other: t("Choose the other side"), amount: t("Check the amount"), undecided: t("Decide what to do"),
   duplicate: t("Already added"), sides: t("Check both sides"), settles: t("Check the repayment links"), shares: t("Check the friends’ parts"), match_gone: t("The match is gone"),
 });
 

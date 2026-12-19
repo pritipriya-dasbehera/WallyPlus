@@ -32,6 +32,7 @@ export function mount(el, sid) {
 }
 export function unmount() {
   if (root) { root.removeEventListener("click", onClick); root.removeEventListener("change", onChange); root.removeEventListener("keydown", onKey); root.removeEventListener("input", onInput); }
+  clearTimeout(searchTimer);
   document.removeEventListener("visibilitychange", onVisible);
   stAI.stop();
   root = null;
@@ -61,7 +62,7 @@ function visible() {
     if (filter === "new" && r.status !== "new") return false;
     if (filter === "added" && r.status !== "matched" && !(r.status === "skipped" && r.action === "skip" && r.match_kind)) return false;
     if (filter === "skipped" && r.action !== "skip") return false;
-    if (q && !(r.raw + " " + r.name + " " + (r.category || "")).toLowerCase().includes(q)) return false;
+    if (q && !([r.raw, r.name, r.amount, money(r.amount), r.category || (r.type === "transfer" ? "" : t("Uncategorised")), r.note].join(" ").toLowerCase().includes(q))) return false;
     return true;
   });
 }
@@ -86,7 +87,7 @@ function render(keep) {
     '<a class="w-link ac-back" href="/statements" data-link>' + icon("left") + esc(t("Statements")) + "</a>" +
     '<header class="w-head s-head ac-head"><div class="s-titlew"><h3 class="s-title">' + esc(S.filename || t("Statement")) + "</h3></div>" +
     '<div class="w-hact"><button type="button" class="w-btn ghost" data-act="discard">' + icon("trash") + "<span>" + esc(done ? t("Remove from the list") : t("Discard")) + "</span></button></div></header>" +
-    '<div class="st-wrap">' + top() + questions() + (done ? doneBar() : stAI.bar() + filters() + bulk() + same_() + table() + cards() + addBar()) + "</div>";
+    '<div class="st-wrap">' + top() + questions() + (done ? doneBar() : stAI.bar() + filters() + bulk() + same_() + '<div class="st-list">' + table() + cards() + "</div>" + addBar()) + "</div>";
   if (keep) window.scrollTo(0, y);
 }
 
@@ -200,7 +201,7 @@ function tr(r) {
     '<td class="st-a"><span class="st-dir ' + r.direction + '" title="' + esc(dirNote(r)) + '">' + esc(dirMark(r)) + '</span><input data-f="amount" inputmode="decimal" value="' + esc(r.amount) + '" aria-label="' + esc(t("Amount")) + '"' + dis + "></td>" +
     '<td><select data-f="type" aria-label="' + esc(t("Type")) + '"' + dis + ">" + typeOptions(r.type, r.direction) + "</select></td>" +
     "<td>" + (transfer ? '<select data-f="other" aria-label="' + esc(t("The other side")) + '"' + dis + ">" + sideOptions(r) + "</select>"
-      : '<input data-f="category" list="st-cats" value="' + esc(r.category || "") + '" aria-label="' + esc(t("Category")) + '"' + dis + ">") + "</td>" +
+      : '<input data-f="category" list="st-cats" value="' + esc(r.category || "") + '" placeholder="' + esc(t("Uncategorised")) + '" aria-label="' + esc(t("Category")) + '"' + dis + ">") + "</td>" +
     '<td class="st-s"><span class="st-state">' + esc(statusText(r)) + "</span>" + stAI.mark(r) + '<small class="st-why">' + esc(why(r)) + '</small><span class="st-sv" data-sv></span>' +
     (done ? "" : (r.filled.type === "suggest" || r.filled.type === "check" ? '<button type="button" class="w-link" data-confirm="' + esc(r.id) + '">' + esc(t("Confirm")) + "</button> " : "") +
       '<button type="button" class="w-link" data-more="' + esc(r.id) + '">' + esc(t("More")) + "</button>") + "</td></tr>";
@@ -323,7 +324,17 @@ function onChange(ev) {
   if (key === "name" || key === "category") return save(rid, { [key]: el.value }, { same: key });
 }
 let shiftHeld = false;
-function onInput() { /* typing is saved when the field is left */ }
+let searchTimer = 0;
+/* Typing in a row is saved when the field is left; typing in the search box filters the list, and only the list is redrawn so the box keeps its focus */
+function onInput(ev) {
+  if (!ev.target || ev.target.id !== "st-q") return;
+  query = ev.target.value; limit = PAGE;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    const list = root && root.querySelector(".st-list");
+    if (list) list.innerHTML = table() + cards();
+  }, 150);
+}
 async function put(body) {
   busy++;
   try { S = await PUT("/statements/" + id, body); render(true); } catch (e) { errorToast({ message: ST.say(e) }); load(true); } finally { busy--; }

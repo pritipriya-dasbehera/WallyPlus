@@ -24,6 +24,7 @@ from . import check
 from .contract import ACCOUNT_KINDS, ParsedStatement, Row
 
 WINDOW = 3   # days either side
+UNCATEGORISED = "Uncategorised"   # what a blank category becomes when the statement is added
 
 _CASH = re.compile(r"(?i)\b(atm|cash\s*(?:wdl|withdrawal|w/d)|nwd|cwdr?|self\s+withdrawal)\b")
 _CARD_PAYMENT = re.compile(r"(?i)\b(credit\s*card|cc\s*payment|card\s*payment|cred\s*club|billdesk\s*cc)\b")
@@ -208,13 +209,14 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
                 taken_tx.add(r.match_id)
             elif r.match_kind == "transfer":
                 taken_side.add((r.match_id, "from" if r.direction == "out" else "to"))
+    # Two passes: sure matches first, so a "possible" guess never takes an entry a later row matches for certain
+    later = []
     for r in todo:
         if r.filled.get("action") == "user" or (only is not None and r.id not in only):
             continue
         r.status, r.action, r.match_kind, r.match_id, r.reason = "new", "", "", "", ""
         cents = to_cents(r.amount)
         side = "from" if r.direction == "out" else "to"
-        mine = r.account_id
         # 1: this exact row is in Wally already
         ref = known.get(r.import_ref)
         if ref and ref.statement_id != st.id and entries.exists(db, ref.target_kind, ref.target_id):
@@ -224,21 +226,32 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
         if r.import_ref and db.exec(select(Transaction.id).where(Transaction.import_ref == r.import_ref)).first():
             r.status, r.action, r.reason = "skipped", "skip", "Already added by an earlier import."
             continue
-        hit = _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db)
+        hit = _find(r, cents, side, r.account_id, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db)
+        if hit and hit[2] == "matched":
+            _take(r, hit, side, taken_tx, taken_side)
+        else:
+            later.append(r)
+    for r in later:
+        cents, side = to_cents(r.amount), "from" if r.direction == "out" else "to"
+        hit = _find(r, cents, side, r.account_id, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db)
         if hit:
-            kind, target, status, why = hit
-            r.status, r.match_kind, r.match_id, r.reason = status, kind, target.id.hex if kind == "transaction" else target.id, why
-            if status == "matched":
-                r.action = "match"
-                if kind == "transfer":
-                    r.type = "transfer"
-                    r.filled = {**r.filled, "type": "file"}
-            if kind == "transaction":
-                taken_tx.add(r.match_id)
-            elif status == "matched":
-                taken_side.add((r.match_id, side))
+            _take(r, hit, side, taken_tx, taken_side)
             continue
         _fill(r, rules, past, acct, accounts, friends, db)
+
+
+def _take(r, hit, side, taken_tx, taken_side) -> None:
+    kind, target, status, why = hit
+    r.status, r.match_kind, r.match_id, r.reason = status, kind, target.id.hex if kind == "transaction" else target.id, why
+    if status != "matched":
+        return   # a guess reserves nothing
+    r.action = "match"
+    if kind == "transfer":
+        r.type = "transfer"
+        r.filled = {**r.filled, "type": "file"}
+        taken_side.add((r.match_id, side))
+    else:
+        taken_tx.add(r.match_id)
 
 
 def _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db):
@@ -270,6 +283,9 @@ def _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_s
     day = next((t for t in hand if t.date == r.date), None)
     if day:
         return "transaction", day, "possible", "Typed by hand: same amount and day, but a different name."
+    # Same amount within 3 days but another name and day: the user is asked, never matched by itself
+    if hand:
+        return "transaction", min(hand, key=lambda t: abs((t.date - r.date).days)), "possible", "Typed by hand: same amount within 3 days."
     # 5: imported from another source
     other = next((t for t in same if (t.import_ref or t.id.hex in covered_tx) and (t.import_ref != r.import_ref)), None)
     if other:
@@ -316,7 +332,7 @@ def _fill(r, rules, past, acct, accounts, friends, db) -> None:
     if f.get("category") != "user":
         if rule and rule.category:
             r.category, f["category"], r.reason = rule.category, "rule", "From an import rule."
-        elif last:
+        elif last and last.category != UNCATEGORISED:   # "Uncategorised" is no answer: AI may still be asked
             r.category, f["category"], r.reason = last.category, "past", "As the same name was added before."
         elif f.get("category") in ("rule", "past"):
             r.category = ""
@@ -427,8 +443,7 @@ def attention(r: StatementRow, accounts_exist: bool, friends: set[str]) -> list[
     if r.type == "transfer":
         if not (r.other_account or r.other_friend):
             out.append("other")
-    elif not (r.category or "").strip():
-        out.append("category")
+    # A blank category is not a problem: it is added as UNCATEGORISED
     if r.date is None or not r.amount or r.amount <= 0:
         out.append("amount")
     return out

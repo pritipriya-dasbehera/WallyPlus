@@ -597,6 +597,16 @@ def _apply(db: Session, st: Statement, r: StatementRow, body: RowEdit, sent: set
         r.action, f["action"] = body.action, "user"
         if body.action == "":
             f.pop("action", None)
+    if body.action == "add" and "action" in sent and r.status == "possible" and r.match_kind == "transaction" and r.type != "transfer":
+        # "Not the same": a new entry that starts from the one it was taken for, so the category need not be picked again
+        cand = db.get(Transaction, UUID(r.match_id)) if matching._uuid(r.match_id) else None
+        if cand:
+            if f.get("category") != "user" and not (r.category or "").strip() and cand.category and cand.category != matching.UNCATEGORISED:
+                r.category, f["category"] = cand.category, "match"
+            if f.get("person") != "user" and r.person_id is None and not r.shared:
+                r.person_id, r.shared, f["person"] = cand.person_id, cand.person_id is None, "match"
+            if f.get("tags") != "user" and not r.tags and cand.tags:
+                r.tags, f["tags"] = list(cand.tags), "match"
     if r.type != "transfer":
         r.other_account = r.other_friend = None
         r.settles = None
@@ -825,7 +835,7 @@ def commit(statement_id: str, db: Annotated[Session, Depends(get_session)], acto
         if r.action == "skip":
             continue
         if r.action == "add" and r.type != "transfer":
-            data = {"name": r.name or r.raw_name, "category": r.category, "tags": clean_tags(r.tags), "amount": from_cents(_own_cents(r)), "type": r.type,
+            data = {"name": r.name or r.raw_name, "category": (r.category or "").strip() or matching.UNCATEGORISED, "tags": clean_tags(r.tags), "amount": from_cents(_own_cents(r)), "type": r.type,
                     "date": r.date, "note": r.note or "", "person_id": None if r.shared else r.person_id, "shares": None, "paid_by": None,
                     "account_id": r.account_id, "friend_shares": r.friend_shares or None, "paid_by_friend": None}
             if data["person_id"] is None and not r.shared and len(ids) >= 2 and actor.person_id in ids:
@@ -839,7 +849,7 @@ def commit(statement_id: str, db: Annotated[Session, Depends(get_session)], acto
             r.result_kind, r.result_id, r.result = "transaction", tx.id.hex, {"fp": _fingerprint(tx), "refs": refs}
             made_tx.add(tx.id.hex)
             created += 1
-            if learned and r.filled.get("category") in ("user", "ai"):   # AI's category counts too, so the same payee needs no AI next time
+            if learned and r.filled.get("category") in ("user", "ai") and tx.category != matching.UNCATEGORISED:   # AI's category counts too, so the same payee needs no AI next time
                 learn_rule(db, tx)
         elif r.action == "add":
             data = _transfer_data(r)
