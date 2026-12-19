@@ -28,7 +28,7 @@ export function askPassword(o) {
     let answer = null;
     const body = '<p class="w-glf">' + esc(o.wrong ? t("That password did not open the file. Try again.") : o.savedFailed ? t("The saved password no longer works. Enter the new one.") : t("This file is protected. Enter its password.")) + "</p>" +
       '<label class="w-sfield"><span>' + esc(t("Password")) + '</span><input type="password" id="st-pw" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
-      (o.canSave ? '<label class="w-sfield st-check"><input type="checkbox" id="st-remember"><span>' + esc(o.savedFailed ? t("Replace the saved password") : t("Remember for this source")) + "</span></label>" : "");
+      (o.canSave ? '<label class="w-sfield st-check"><span>' + esc(o.savedFailed ? t("Replace the saved password") : t("Remember for this source")) + '</span><input type="checkbox" id="st-remember"></label>' : "");
     openDialog({
       title: esc(t("Password")), body, ok: esc(t("Open")),
       onOk: (root) => {

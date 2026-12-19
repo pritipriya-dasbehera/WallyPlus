@@ -2216,5 +2216,13 @@
   "other": "{n} строки заполнено ИИ. Проверьте и добавьте."
  },
  "Confirm": "Подтвердить",
- "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "То же относится к строке выписки с другом, счётом и похожими прежними записями. Если вы спрашиваете об одной записи, отправляются также ближайшие по дате и сумме записи, например так:"
+ "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "То же относится к строке выписки с другом, счётом и похожими прежними записями. Если вы спрашиваете об одной записи, отправляются также ближайшие по дате и сумме записи, например так:",
+ "Accounts in this file": "Счета в этом файле",
+ "Already in Wally": "Уже есть в Wally",
+ "Needs a decision": "Нужно решение",
+ "Not recorded": "Не записывается",
+ "Rows that name no account": "Строки без указания счёта",
+ "Same as an existing entry": "Совпадает с существующей записью",
+ "This file names the account of each payment. Say which of yours each one is.": "В этом файле указан счёт каждого платежа. Укажите, какой из ваших счетов какой.",
+ "To record as": "Записать как"
 }

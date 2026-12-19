@@ -1893,5 +1893,13 @@
   "other": "AI が {n} 行を入力しました。確認してから追加してください。"
  },
  "Confirm": "確認",
- "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "友達、口座、似た過去の項目がある明細の行も同様です。1つの項目について尋ねると、日付と金額が近い項目も一緒に送信されます。例："
+ "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "友達、口座、似た過去の項目がある明細の行も同様です。1つの項目について尋ねると、日付と金額が近い項目も一緒に送信されます。例：",
+ "Accounts in this file": "このファイルの口座",
+ "Already in Wally": "Wally に登録済み",
+ "Needs a decision": "判断が必要",
+ "Not recorded": "記録しない",
+ "Rows that name no account": "口座の記載がない行",
+ "Same as an existing entry": "既存の取引と同じ",
+ "This file names the account of each payment. Say which of yours each one is.": "このファイルには各支払いの口座が書かれています。それぞれがどの口座か選んでください。",
+ "To record as": "記録する種類"
 }

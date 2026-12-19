@@ -108,6 +108,9 @@ Do not edit the old folder. Add a new one beside it, such as `examplebank_pdf_20
 the old plugin returns a low confidence for the new layout and the new one a high confidence. Old statements keep
 the `ID` and `VERSION` they were read with.
 
+A plugin whose `ID` must change is added to `ALIASES` in `registry.py` (old id to new id). The id stored in statements,
+remembered account choices and saved passwords is then rewritten at start, and a request for the old id still works.
+
 ## Example
 
 ```python

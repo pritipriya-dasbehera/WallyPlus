@@ -57,6 +57,8 @@ class AccountCreate(SQLModel):
     @model_validator(mode="after")
     def check_model(self):
         self.name, self.last4, self.balance = _name(self.name), _last4(self.last4), _balance(self.balance)
+        if self.kind == "cash":
+            self.last4 = ""  # cash has no digits
         return self
 
 class AccountUpdate(SQLModel):

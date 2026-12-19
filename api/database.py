@@ -142,6 +142,15 @@ def _step_1(conn, today: date):
 
 STEPS = {1: _step_1}
 
+def _rename_parser(conn):
+    """A parser plugin that was renamed (see statements/registry.py ALIASES): what was stored under the old id follows it"""
+    from .services.statements.registry import ALIASES
+    for old, new in ALIASES.items():
+        conn.exec_driver_sql("UPDATE statement SET parser = ? WHERE parser = ?", (new, old))
+        conn.exec_driver_sql("UPDATE savedpassword SET parser = ? WHERE parser = ?", (new, old))
+        conn.exec_driver_sql("UPDATE statementformat SET signature = ? || substr(signature, ?) WHERE signature LIKE ?",
+                             (f"account:{new}:", len(f"account:{old}:") + 1, f"account:{old}:%"))
+
 def _add_columns():
     """Columns added during 2.0's development, for a database made by an earlier build of it"""
     with engine.begin() as conn:
@@ -156,6 +165,7 @@ def _add_columns():
         # Friends (2.6): costs shared with friends, and costs a friend paid for the user
         _add_column(conn, "transaction", "friend_shares", "friend_shares JSON")
         _add_column(conn, "transaction", "paid_by_friend", "paid_by_friend VARCHAR")
+        _rename_parser(conn)
         conn.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_transaction_paid_by_friend ON "transaction" (paid_by_friend)')
 
 def _keep_avatar_colors(conn):

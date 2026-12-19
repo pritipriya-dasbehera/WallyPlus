@@ -37,7 +37,7 @@
 .st-sv{font-size:var(--fs-cap);color:var(--w-ink3)}.st-sv.bad{color:var(--w-bad)}
 .st-c{width:30px}
 .st-fs{display:grid;grid-template-columns:1fr 110px;align-items:center;gap:8px}
-.st-check{display:flex;align-items:center;gap:8px}
+.w-sfield.st-check{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .st-cards{display:none}
 .st-card{width:100%;text-align:start;grid-template-columns:minmax(0,1fr) auto;gap:12px;background:var(--w-panel);border:0;color:inherit;font:inherit}
 .st-card.warn{box-shadow:inset 3px 0 var(--w-bad)}

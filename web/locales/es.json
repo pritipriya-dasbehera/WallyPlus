@@ -2108,5 +2108,13 @@
   "other": "{n} filas rellenadas por la IA. Revísalas y añádelas."
  },
  "Confirm": "Confirmar",
- "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "Lo mismo vale para una fila de extracto con un amigo, una cuenta y los apuntes anteriores parecidos. Si preguntas por un solo apunte, también se envían los apuntes cercanos por fecha e importe, así:"
+ "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "Lo mismo vale para una fila de extracto con un amigo, una cuenta y los apuntes anteriores parecidos. Si preguntas por un solo apunte, también se envían los apuntes cercanos por fecha e importe, así:",
+ "Accounts in this file": "Cuentas de este archivo",
+ "Already in Wally": "Ya está en Wally",
+ "Needs a decision": "Hay que decidir",
+ "Not recorded": "No se registra",
+ "Rows that name no account": "Filas sin cuenta indicada",
+ "Same as an existing entry": "Igual que una entrada existente",
+ "This file names the account of each payment. Say which of yours each one is.": "Este archivo indica la cuenta de cada pago. Di cuál de las tuyas es cada una.",
+ "To record as": "Se registra como"
 }

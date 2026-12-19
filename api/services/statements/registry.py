@@ -24,6 +24,8 @@ GENERIC = "generic"  # reserved: only the folder with this name may use this ID
 THRESHOLD = 0.5      # the least confidence at which a specific plugin is chosen over the generic reader
 _REQUIRED = ("ID", "LABEL", "VERSION", "KINDS", "matches", "parse")
 _ID = re.compile(r"^[a-z0-9_]{1,60}$")
+# Ids that plugins used to have: statements, remembered choices and saved passwords may still name them
+ALIASES = {"upi_history_pdf": "bhim_pdf"}
 _cache: dict[str, ModuleType] | None = None
 _load_failures: list[dict] = []  # plugins that could not be loaded: {"id": folder, "error": type name}
 # SystemExit is not an Exception, and a plugin must not be able to stop Wally.
@@ -90,7 +92,7 @@ def pick(doc: Document, parser_id: str | None = None) -> ModuleType:
     """The plugin to use: the one asked for, else the most confident above THRESHOLD, else the generic reader."""
     plugins = discover()
     if parser_id:
-        mod = plugins.get(parser_id)
+        mod = plugins.get(ALIASES.get(parser_id, parser_id))
         if mod is None or doc.kind not in mod.KINDS:
             raise StatementError("unsupported", "That parser cannot read this file.")
         return mod

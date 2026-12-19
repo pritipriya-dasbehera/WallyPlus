@@ -79,6 +79,8 @@ def update_account(account_id: str, body: AccountUpdate, db: Annotated[Session, 
     if "name" in changes:
         _unique(db, changes["name"], account.id)
     account.sqlmodel_update(changes)
+    if account.kind == "cash":
+        account.last4 = ""  # cash has no digits, whether it just became cash or was already
     db.add(account)
     db.commit()
     db.refresh(account)

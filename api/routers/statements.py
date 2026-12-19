@@ -401,6 +401,7 @@ def edit_statement(statement_id: str, body: StatementEdit, db: Annotated[Session
         raise HTTPException(status_code=409, detail="This statement was added. Undo it first to change it.")
     sent = body.model_fields_set
     if "parser" in sent and body.parser:
+        body.parser = registry.ALIASES.get(body.parser, body.parser)
         if body.parser not in {p["id"] for p in registry.list_parsers()}:
             raise HTTPException(status_code=400, detail="This parser does not exist.")
         _reread(db, st, body, actor)

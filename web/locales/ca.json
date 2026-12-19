@@ -2108,5 +2108,13 @@
   "other": "{n} files omplertes per la IA. Revisa-les i afegeix-les."
  },
  "Confirm": "Confirma",
- "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "El mateix val per a una fila d’extracte amb un amic, un compte i els apunts anteriors semblants. Si preguntes per un sol apunt, també s’envien els apunts propers per data i import, així:"
+ "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "El mateix val per a una fila d’extracte amb un amic, un compte i els apunts anteriors semblants. Si preguntes per un sol apunt, també s’envien els apunts propers per data i import, així:",
+ "Accounts in this file": "Comptes d'aquest fitxer",
+ "Already in Wally": "Ja és a Wally",
+ "Needs a decision": "Cal decidir",
+ "Not recorded": "No es registra",
+ "Rows that name no account": "Files sense compte indicat",
+ "Same as an existing entry": "Igual que una entrada existent",
+ "This file names the account of each payment. Say which of yours each one is.": "Aquest fitxer indica el compte de cada pagament. Digues quin dels teus és cadascun.",
+ "To record as": "Es registra com a"
 }

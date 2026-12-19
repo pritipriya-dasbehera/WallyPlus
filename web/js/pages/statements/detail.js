@@ -93,9 +93,11 @@ function render(keep) {
 function top() {
   const c = S.counts, chooser = S.status === "done" ? "<b>" + esc(accName(S.account_id)) + "</b>" :
     '<select id="st-acct" aria-label="' + esc(t("Account")) + '"><option value="">' + esc(t("No account")) + "</option>" + accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === S.account_id ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select>";
+  // A file that names its own accounts (UPI) is answered line by line in questions(); only a one-account file asks here
+  const several = S.status !== "done" && (S.accounts_in_file || []).length > 0;
   const period = S.period_from && S.period_to ? dlab(S.period_from) + " – " + dlab(S.period_to) : "—";
   const parser = S.status === "done" ? esc(S.parser) : '<button type="button" class="w-link" data-act="parser">' + esc(S.info.source || S.parser || t("Generic reader")) + "</button>";
-  return '<section class="ac-card st-top"><dl class="st-dl"><div><dt>' + esc(t("Account")) + "</dt><dd>" + chooser + "</dd></div><div><dt>" + esc(t("Period")) + "</dt><dd>" + esc(period) + "</dd></div>" +
+  return '<section class="ac-card st-top"><dl class="st-dl">' + (several ? "" : "<div><dt>" + esc(t("Account")) + "</dt><dd>" + chooser + "</dd></div>") + "<div><dt>" + esc(t("Period")) + "</dt><dd>" + esc(period) + "</dd></div>" +
     "<div><dt>" + esc(t("Opening balance")) + "</dt><dd>" + (S.opening == null ? "—" : esc(money(S.opening))) + "</dd></div><div><dt>" + esc(t("Closing balance")) + "</dt><dd>" + (S.closing == null ? "—" : esc(money(S.closing))) + "</dd></div>" +
     "<div><dt>" + esc(t("Read by")) + "</dt><dd>" + parser + "</dd></div></dl><p class=\"st-bal\">" + balanceLine().join("") + "</p>" +
     (S.warnings.length ? '<ul class="st-warn">' + S.warnings.map((w) => "<li>" + esc(w) + "</li>").join("") + "</ul>" : "") +
@@ -118,13 +120,18 @@ function questions() {
       '<button type="button" class="w-btn ghost" data-order="dmy">' + esc(t("Day first")) + '</button><button type="button" class="w-btn ghost" data-order="mdy">' + esc(t("Month first")) + "</button></div></section>";
   }
   const hints = S.accounts_in_file || [];
-  if (hints.length && accts().length) {
-    html += '<section class="ac-card st-q"><b>' + esc(t("Which of your accounts is each one in this file?")) + "</b>" + hints.map((h) => {
+  if (hints.length) {
+    const count = (n) => '<small class="st-cnt">' + esc(tn(n, "{n} row", "{n} rows")) + "</small>";
+    const noHint = rowsOf().filter((r) => !r.account_hint).length;
+    html += '<section class="ac-card st-q"><b>' + esc(t("Accounts in this file")) + "</b><p>" + esc(t("This file names the account of each payment. Say which of yours each one is.")) + "</p>" + hints.map((h) => {
       const cur = S.account_map[h] || "";
-      return '<label class="w-sfield st-acc"><span>' + esc(h) + '</span><select data-hint="' + esc(h) + '"><option value=""' + (cur ? "" : " selected") + ">" + esc(t("Not one of mine yet")) + "</option>" +
+      return '<label class="w-sfield st-acc"><span>' + esc(h) + " " + count(rowsOf().filter((r) => r.account_hint === h).length) + '</span><select data-hint="' + esc(h) + '"><option value=""' + (cur ? "" : " selected") + ">" + esc(t("Not one of mine yet")) + "</option>" +
         accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === cur ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select>" +
         (cur ? "" : '<button type="button" class="w-link" data-newacct="' + esc(h) + '">' + esc(t("Create it")) + "</button>") + "</label>";
-    }).join("") + "</section>";
+    }).join("") +
+      // Rows that name no account go to the statement's own account
+      (noHint ? '<label class="w-sfield st-acc"><span>' + esc(t("Rows that name no account")) + " " + count(noHint) + '</span><select id="st-acct" aria-label="' + esc(t("Account")) + '"><option value="">' + esc(t("No account")) + "</option>" +
+        accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === S.account_id ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select></label>" : "") + "</section>";
   }
   if (S.unread && S.unread.length) {
     html += '<section class="ac-card st-unread"><b>' + icon("alert") + esc(tn(S.unread.length, "{n} line could not be read", "{n} lines could not be read")) + "</b><p>" +
@@ -164,11 +171,11 @@ function sideOptions(r) {
     (fr.length ? '<optgroup label="' + esc(t("Friends")) + '">' + fr.map((x) => '<option value="f:' + esc(x.id) + '"' + (r.other_friend === x.id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</optgroup>" : "");
 }
 function statusText(r) {
-  if (r.status === "skipped") return t("Already added");
-  if (r.status === "matched") return t("Matches an entry");
-  if (r.action === "skip") return t("Skipped");
-  if (r.action === "add") return r.type === "transfer" ? t("Will add a transfer") : t("Will add");
-  return "";
+  if (r.status === "skipped") return t("Already in Wally");
+  if (r.status === "matched") return t("Same as an existing entry");
+  if (r.action === "skip") return t("Not recorded");
+  if (r.action === "add") return r.type === "transfer" ? t("Transfer") : r.type === "income" ? t("Income") : t("Expense");
+  return t("Needs a decision");
 }
 function why(r) { const W = ST.WHY(); return r.attention.map((a) => W[a] || a).join(" · "); }
 const dirMark = (r) => (r.direction === "in" ? "+" : r.direction === "out" ? "−" : "?");
@@ -203,12 +210,12 @@ function table() {
   if (!rows.length) return '<section class="w-panel st-none">' + empty("list", esc(t("Nothing to show")), esc(t("No row fits this filter."))) + "</section>";
   const cats = (state.categories || []).map((c) => '<option value="' + esc(c) + '">').join("");
   return '<div class="st-tablew"><table class="st-table"><thead><tr><th></th><th>' + esc(t("Date")) + "</th><th>" + esc(t("Name")) + "</th><th>" + esc(t("Amount")) + "</th><th>" + esc(t("Type")) + "</th><th>" + esc(t("Category")) +
-    "</th><th>" + esc(t("What happens")) + "</th></tr></thead><tbody>" + shown.map(tr).join("") + '</tbody></table><datalist id="st-cats">' + cats + "</datalist></div>" +
+    "</th><th>" + esc(t("To record as")) + "</th></tr></thead><tbody>" + shown.map(tr).join("") + '</tbody></table><datalist id="st-cats">' + cats + "</datalist></div>" +
     (rows.length > shown.length ? '<button type="button" class="w-link ac-more" data-act="more">' + esc(t("Show {n} more", { n: Math.min(PAGE, rows.length - shown.length) })) + "</button>" : "");
 }
 function cards() {
   const rows = visible().slice(0, limit);
-  return '<div class="st-cards">' + rows.map((r) => '<button type="button" class="w-li st-card' + (needs(r) ? " warn" : "") + (r.action === "skip" ? " skip" : "") + '" data-card="' + esc(r.id) + '"><div><h6>' + esc(r.name || r.raw) + stAI.mark(r) + "</h6><p>" + esc(dlab(r.date)) + " · " + esc(statusText(r) || why(r)) +
+  return '<div class="st-cards">' + rows.map((r) => '<button type="button" class="w-li st-card' + (needs(r) ? " warn" : "") + (r.action === "skip" ? " skip" : "") + '" data-card="' + esc(r.id) + '"><div><h6>' + esc(r.name || r.raw) + stAI.mark(r) + "</h6><p>" + esc(dlab(r.date)) + " · " + esc([statusText(r), why(r)].filter(Boolean).join(" · ")) +
     '</p><small class="st-raw">' + esc(r.raw) + '</small></div><span class="w-amt amt' + (r.direction === "in" ? " pos" : "") + '">' + esc(dirMark(r) + money(r.amount)) + "</span></button>").join("") + "</div>";
 }
 
@@ -323,12 +330,27 @@ async function put(body) {
 }
 function select(rid, on, range) {
   const list = visible().map((r) => r.id);
+  let ids = [rid];
   if (range && last && list.includes(last)) {
     const [a, b] = [list.indexOf(last), list.indexOf(rid)].sort((x, y) => x - y);
-    for (const k of list.slice(a, b + 1)) on ? selected.add(k) : selected.delete(k);
-  } else on ? selected.add(rid) : selected.delete(rid);
+    ids = list.slice(a, b + 1);
+  }
+  for (const k of ids) on ? selected.add(k) : selected.delete(k);
   last = rid;
-  render(true);
+  paintSelection(ids);
+}
+/* Ticking changes the ticks and the bulk bar, nothing else: no redraw, so the table does not flash or lose its place */
+function paintSelection(ids) {
+  for (const k of ids) {
+    const on = selected.has(k), tr = root.querySelector('tr[data-id="' + CSS.escape(k) + '"]');
+    if (tr) { tr.classList.toggle("sel", on); const box = tr.querySelector("[data-sel]"); if (box) box.checked = on; }
+  }
+  const ai = root.querySelector(".st-aibar");
+  if (ai) ai.outerHTML = stAI.bar();   // its button says how many rows are selected
+  const bar = root.querySelector(".st-bulk");
+  if (!selected.size) { if (bar) bar.remove(); return; }
+  if (bar) bar.querySelector("b").textContent = tn(selected.size, "{n} selected", "{n} selected");   // what was typed in the bar stays
+  else { const f = root.querySelector(".st-filters"); if (f) f.insertAdjacentHTML("afterend", bulk()); }
 }
 
 function onKey(ev) {
@@ -379,7 +401,7 @@ async function bulkApply(ids, changes) {
 }
 async function doBulk(kind) {
   const ids = [...selected];
-  if (kind === "clear") { selected.clear(); return render(true); }
+  if (kind === "clear") { selected.clear(); return paintSelection(ids); }
   const v = (i) => root.querySelector("#" + i);
   let changes = null;
   if (kind === "category" && v("st-bcat").value.trim()) changes = { category: v("st-bcat").value.trim() };

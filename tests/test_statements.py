@@ -688,3 +688,29 @@ def test_bulk_direction_with_type_compares_the_new_direction(client):
     ids = [r["id"] for r in st["rows_list"]]
     got = client.post(f"/statements/{st['id']}/rows/bulk", json={"ids": ids, "changes": {"direction": "in", "type": "income"}}).json()
     assert got["skipped"] == 0 and all(r["type"] == "income" and r["direction"] == "in" for r in got["rows_list"])
+
+
+def test_a_renamed_parser_keeps_what_was_stored_under_its_old_id(client):
+    """The BHIM plugin was first called upi_history_pdf: statements, remembered accounts and saved passwords follow it."""
+    from api.services.statements.parsers.bhim_pdf.test_parser import pdf
+    st = up(client, pdf(), "history.pdf").json()
+    assert st["parser"] == "bhim_pdf"
+    con = sqlite3.connect(database.DB_PATH)
+    try:
+        con.execute("UPDATE statement SET parser = 'upi_history_pdf'")
+        con.execute("INSERT INTO statementformat (id, signature, label) VALUES ('f1', 'account:upi_history_pdf:xx12', '')")
+        con.execute("INSERT INTO savedpassword (id, parser, label, secret, created_at) VALUES ('p1', 'upi_history_pdf', '', 'x', '2025-01-01')")
+        con.commit()
+    finally:
+        con.close()
+    database._add_columns()  # runs at every start
+    con = sqlite3.connect(database.DB_PATH)
+    try:
+        assert con.execute("SELECT parser FROM statement").fetchone()[0] == "bhim_pdf"
+        assert con.execute("SELECT signature FROM statementformat WHERE id = 'f1'").fetchone()[0] == "account:bhim_pdf:xx12"
+        assert con.execute("SELECT parser FROM savedpassword").fetchone()[0] == "bhim_pdf"
+    finally:
+        con.close()
+    # a client that still asks for the old id gets the same reader, and the file still re-reads
+    r = client.put(f"/statements/{st['id']}", json={"parser": "upi_history_pdf"})
+    assert r.status_code == 200 and r.json()["parser"] == "bhim_pdf" and len(r.json()["rows_list"]) == 3

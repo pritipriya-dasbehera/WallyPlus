@@ -1893,5 +1893,13 @@
   "other": "AI가 {n}개 행을 채웠습니다. 확인한 뒤 추가하세요."
  },
  "Confirm": "확인",
- "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "친구, 계좌, 비슷한 이전 항목이 있는 명세서 행도 마찬가지입니다. 항목 하나에 대해 물으면 날짜와 금액이 가까운 항목도 함께 전송됩니다. 예:"
+ "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "친구, 계좌, 비슷한 이전 항목이 있는 명세서 행도 마찬가지입니다. 항목 하나에 대해 물으면 날짜와 금액이 가까운 항목도 함께 전송됩니다. 예:",
+ "Accounts in this file": "이 파일의 계정",
+ "Already in Wally": "이미 Wally에 있음",
+ "Needs a decision": "결정 필요",
+ "Not recorded": "기록하지 않음",
+ "Rows that name no account": "계정이 적혀 있지 않은 행",
+ "Same as an existing entry": "기존 항목과 동일",
+ "This file names the account of each payment. Say which of yours each one is.": "이 파일에는 각 결제의 계정이 적혀 있습니다. 각각이 내 계정 중 무엇인지 알려 주세요.",
+ "To record as": "기록 유형"
 }

@@ -41,6 +41,15 @@ await shot(phone, "detail-phone-dark");
 const pc = await open("desktop", "/statements/" + id, "light");
 await pc.waitForSelector("tr.st-r");
 ok((await pc.$$("tr.st-r")).length === 2, "pc: two table rows");
+// ticking a row redraws nothing: the table is the same element, and the bulk bar shows
+await pc.evaluate(() => { window.__tbl = document.querySelector(".st-table"); });
+await pc.check('tr.st-r:nth-child(1) [data-sel]');
+ok(await pc.evaluate(() => window.__tbl === document.querySelector(".st-table") && document.querySelector(".st-bulk") !== null && /1 selected/.test(document.querySelector(".st-bulk b").textContent)), "ticking a row keeps the same table and shows the bar");
+await pc.check('tr.st-r:nth-child(2) [data-sel]');
+ok(await pc.evaluate(() => window.__tbl === document.querySelector(".st-table") && /2 selected/.test(document.querySelector(".st-bulk b").textContent)), "a second tick keeps the table and counts 2");
+await shot(pc, "ticked-pc-light");
+await pc.click('[data-bulk="clear"]');
+ok(await pc.evaluate(() => window.__tbl === document.querySelector(".st-table") && !document.querySelector(".st-bulk") && !document.querySelector("[data-sel]:checked")), "Clear unticks without a redraw");
 const before = (await api(pc, "/ledger")).j.rows.length;
 for (const n of [1, 2]) {
   const sel = `tr.st-r:nth-child(${n}) [data-f="category"]`;
@@ -48,6 +57,7 @@ for (const n of [1, 2]) {
   await pc.press(sel, "Enter");
   await pc.waitForTimeout(700);
 }
+ok(/To record as/.test(await pc.innerText(".st-table thead")) && /Expense/.test(await pc.innerText("tr.st-r:nth-child(1) .st-state")), "the result column says what will be recorded");
 ok((await api(pc, "/ledger")).j.rows.length === before, "nothing is added before Add");
 const btn = await pc.$eval('[data-act="commit"]', (e) => ({ d: e.disabled, t: e.innerText }));
 ok(!btn.d && /2/.test(btn.t), "the add button says what will happen", btn);

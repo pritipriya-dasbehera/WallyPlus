@@ -2000,5 +2000,13 @@
   "other": "{n} Zeilen von der KI ausgefüllt. Prüfe sie, dann füge sie hinzu."
  },
  "Confirm": "Bestätigen",
- "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "Dasselbe gilt für eine Kontoauszugszeile mit einem Freund, einem Konto und früheren ähnlichen Einträgen. Fragst du nach einem einzelnen Eintrag, werden auch die Einträge in der Nähe nach Datum und Betrag gesendet, so:"
+ "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "Dasselbe gilt für eine Kontoauszugszeile mit einem Freund, einem Konto und früheren ähnlichen Einträgen. Fragst du nach einem einzelnen Eintrag, werden auch die Einträge in der Nähe nach Datum und Betrag gesendet, so:",
+ "Accounts in this file": "Konten in dieser Datei",
+ "Already in Wally": "Schon in Wally",
+ "Needs a decision": "Entscheidung nötig",
+ "Not recorded": "Wird nicht erfasst",
+ "Rows that name no account": "Zeilen ohne Kontoangabe",
+ "Same as an existing entry": "Wie ein vorhandener Eintrag",
+ "This file names the account of each payment. Say which of yours each one is.": "Diese Datei nennt das Konto jeder Zahlung. Sag, welches deiner Konten jeweils gemeint ist.",
+ "To record as": "Erfassen als"
 }

@@ -1,4 +1,5 @@
-"""UPI "Transaction History" PDF, the table with Bank Name, Account Number, Sender, Receiver, Payment ID/Reference
+"""BHIM UPI app: the "Transaction History" PDF it exports. The file never names the app, so it is recognised by its layout:
+the table with Bank Name, Account Number, Sender, Receiver, Payment ID/Reference
 Number, Pay/Collect, Amount (in Rs.), DR/CR and Status.
 
 One payment is one line: date, time, the user's bank and masked account, then sender and receiver as
@@ -12,8 +13,8 @@ import re
 from ...contract import ParsedStatement, Row, Unread
 from ... import normalize as nz
 
-ID = "upi_history_pdf"
-LABEL = "UPI transaction history (PDF)"
+ID = "bhim_pdf"
+LABEL = "BHIM UPI transaction history (PDF)"
 VERSION = "1"
 KINDS = ("pdf",)
 

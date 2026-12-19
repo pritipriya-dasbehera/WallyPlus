@@ -1,4 +1,4 @@
-"""UPI transaction history plugin, on invented PDFs in the same layout."""
+"""BHIM UPI transaction history plugin, on invented PDFs in the same layout."""
 import io
 from decimal import Decimal as D
 

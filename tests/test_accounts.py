@@ -570,3 +570,12 @@ def test_a_failed_copy_leaves_no_backup_and_stops_the_upgrade(make_client, tmp_p
     conn = sqlite3.connect(tmp_path / "wally.db")
     assert "account_id" not in [r[1] for r in conn.execute('PRAGMA table_info("transaction")')]
     conn.close()
+
+
+def test_cash_has_no_last_four_digits(client):
+    c = client.post("/accounts", json={"name": "Wallet", "kind": "cash", "last4": "1234"}).json()
+    assert c["last4"] == ""
+    b = account(client, "Bank2", last4="4321")
+    r = client.put(f"/accounts/{b['id']}", json={"kind": "cash"})
+    assert r.json()["last4"] == ""
+    assert client.put(f"/accounts/{b['id']}", json={"last4": "9999"}).json()["last4"] == ""

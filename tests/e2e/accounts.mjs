@@ -82,6 +82,10 @@ for (const tr of (await api(p, "/transfers")).j.filter((x) => x.date === tomorro
 // A3c the default is "Count them": an entry made the same day changes the balance; editing without a change moves nothing
 await p.goto(BASE + "/accounts", { waitUntil: "networkidle" }); await p.waitForTimeout(300);
 await p.click('[data-act="new"]'); await p.waitForTimeout(300);
+await p.click('#ac-kind [data-v="cash"]');
+ok(!(await p.isVisible("#ac-last4")), "A3g cash has no last 4 digits row");
+await p.click('#ac-kind [data-v="bank"]');
+ok(await p.isVisible("#ac-last4"), "A3g it comes back for a bank");
 await p.fill("#ac-name", "Fresh"); await p.fill("#ac-bal", "50");
 ok(await p.$eval('#ac-count [data-v="count"]', (b) => b.getAttribute("aria-pressed") === "true"), "A3c Count them is chosen to begin with");
 await p.click("[data-dlg-ok]"); await p.waitForTimeout(600);

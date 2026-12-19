@@ -1893,5 +1893,13 @@
   "other": "AI 填写了 {n} 行。请检查后再添加。"
  },
  "Confirm": "确认",
- "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "带有朋友、账户和相似的以往记录的对账单行也是如此。如果你询问某一条记录，还会发送日期和金额相近的记录，如下："
+ "The same goes for a statement row with a friend, an account and the earlier entries that look alike. When you ask about one entry, the entries near it by date and amount are sent too, like this:": "带有朋友、账户和相似的以往记录的对账单行也是如此。如果你询问某一条记录，还会发送日期和金额相近的记录，如下：",
+ "Accounts in this file": "此文件中的账户",
+ "Already in Wally": "已在 Wally 中",
+ "Needs a decision": "需要决定",
+ "Not recorded": "不记录",
+ "Rows that name no account": "未注明账户的行",
+ "Same as an existing entry": "与已有记录相同",
+ "This file names the account of each payment. Say which of yours each one is.": "此文件注明了每笔付款的账户。请选择各自对应你的哪个账户。",
+ "To record as": "记录为"
 }

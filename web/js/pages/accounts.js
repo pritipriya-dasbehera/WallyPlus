@@ -167,7 +167,7 @@ function openAccount(a) {
       '<div class="w-gl"><label class="w-gr"><span class="k">' + t("Name") + '</span><input id="ac-name" class="w-end" maxlength="60" autocomplete="off" value="' + esc(a ? a.name : "") +
         '" placeholder="' + esc(t("Santander, Cash, Visa…")) + '" aria-label="' + esc(t("Name")) + '"></label>' +
       '<div class="w-gr"><span class="k">' + t("Kind") + "</span>" + seg("ac-kind", A.KINDS.map((k) => [k, esc(A.kindLabel(k))]), kind, t("Kind"), "sm") + "</div>" +
-      '<label class="w-gr"><span class="k">' + t("Last 4 digits") + '</span><input id="ac-last4" class="w-end" inputmode="numeric" maxlength="4" autocomplete="off" value="' + esc(a ? a.last4 : "") +
+      '<label class="w-gr" id="ac-l4row"' + (kind === "cash" ? " hidden" : "") + '><span class="k">' + t("Last 4 digits") + '</span><input id="ac-last4" class="w-end" inputmode="numeric" maxlength="4" autocomplete="off" value="' + esc(a ? a.last4 : "") +
         '" placeholder="' + esc(t("Optional")) + '" aria-label="' + esc(t("Last 4 digits")) + '"></label>' +
       '<label class="w-gr"><span class="k" id="lbl-acb"></span><input id="ac-bal" class="w-end" inputmode="decimal" autocomplete="off" value="' + esc(first) + '" placeholder="0" aria-labelledby="lbl-acb"></label>' +
       '<div class="w-gr" id="ac-dirrow"><span class="k">' + t("The card is") + "</span>" + seg("ac-dir", [["owe", esc(t("Owing"))], ["credit", esc(t("In credit"))]], owe ? "owe" : "credit", t("The card is"), "sm") + "</div>" +
@@ -204,7 +204,7 @@ function openAccount(a) {
         r.querySelector("#ac-help").textContent = count ? t("The balance before anything you enter for that day.") : t("The balance at the end of that day. Counting starts the next day.");
         // An older balance with a new amount and the same day: entries since that day would be counted twice
         r.querySelector("#ac-today").hidden = !(edit && p && !p.err && p.cents !== stored && a.balance_date < TODAY && val("ac-date") && storedDay() === a.balance_date);
-        ok.disabled = !val("ac-name").trim() || !/^(\d{4})?$/.test(val("ac-last4").trim()) || bad || !val("ac-date");
+        ok.disabled = !val("ac-name").trim() || (kind !== "cash" && !/^(\d{4})?$/.test(val("ac-last4").trim())) || bad || !val("ac-date");
       };
       r.addEventListener("input", paint);
       const pick = (id, fn) => r.querySelector("#" + id).addEventListener("click", (ev) => {
@@ -223,6 +223,7 @@ function openAccount(a) {
           else { input.value = p.cents === 0 ? "" : ((owe ? -1 : 1) * Math.abs(p.cents) / 100).toFixed(2); }
         }
         kind = v;
+        r.querySelector("#ac-l4row").hidden = kind === "cash";
       });
       pick("ac-dir", (v) => { owe = v === "owe"; });
       pick("ac-count", (v) => { count = v === "count"; });
@@ -241,7 +242,7 @@ function openAccount(a) {
       const cents = kind === "card" ? (owe ? -1 : 1) * p.cents : p.cents;
       const day = r.querySelector("#ac-date").value;
       // "Count them": the balance was true at the end of the day before
-      const body = { name: r.querySelector("#ac-name").value.trim(), kind, last4: r.querySelector("#ac-last4").value.trim(), balance: (cents / 100).toFixed(2), balance_date: count ? A.dayBefore(day) : day };
+      const body = { name: r.querySelector("#ac-name").value.trim(), kind, last4: kind === "cash" ? "" : r.querySelector("#ac-last4").value.trim(), balance: (cents / 100).toFixed(2), balance_date: count ? A.dayBefore(day) : day };
       try {
         const saved = edit ? await PUT("/accounts/" + a.id, body) : await POST("/accounts", body);
         A.upsertAccount(saved);
