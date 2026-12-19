@@ -47,6 +47,10 @@ class Account(SQLModel, table=True):
     position: int = Field(default=0)
     created_date: dt = Field(default_factory=utcnow)
 
+def label(a) -> str:
+    """How an account is shown everywhere: its name, then ••last 4 digits when it has them"""
+    return f"{a.name} ••{a.last4}" if a.last4 else a.name
+
 class AccountCreate(SQLModel):
     name: str
     kind: Kind = "bank"

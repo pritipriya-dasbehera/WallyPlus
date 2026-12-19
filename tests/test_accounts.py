@@ -61,6 +61,29 @@ def test_names_are_unique_ignoring_case_and_trimmed(client):
     assert client.put(f"/accounts/{a['id']}", json={"name": "BANK"}).json()["name"] == "BANK"
     assert account(client, "x" * 60)["name"] == "x" * 60
 
+def test_same_name_needs_different_last4(client):
+    a = account(client, "PNB Card", last4="1111")
+    r = client.post("/accounts", json={"name": "pnb card", "last4": "1111"})
+    assert r.status_code == 400 and r.json()["detail"] == "You already have an account with this name and last 4 digits."
+    b = account(client, "PNB Card", last4="2222")
+    # Changing the digits to a taken pair is refused, and nothing changes
+    assert client.put(f"/accounts/{b['id']}", json={"last4": "1111"}).status_code == 400
+    assert client.put(f"/accounts/{b['id']}", json={"last4": "3333"}).json()["last4"] == "3333"
+    assert a["name"] == b["name"]
+
+def test_becoming_cash_cannot_collide(client):
+    account(client, "Wallet", kind="cash")
+    w = account(client, "Wallet", last4="1234")
+    r = client.put(f"/accounts/{w['id']}", json={"kind": "cash"})
+    assert r.status_code == 400 and "last 4" in r.json()["detail"]
+
+def test_import_matches_an_account_by_label_or_bare_name(client):
+    a = account(client, "PNB Card", last4="1111")
+    b = account(client, "PNB Card", last4="2222")
+    rows = [{"date": "2026-10-20", "name": f"S{i}", "amount": "-1.00", "account": x} for i, x in enumerate(["pnb card ••2222", "PNB Card ••1111", "PNB Card"])]
+    got = [r["account_id"] for r in client.post("/import/preview", json=rows).json()["rows"]]
+    assert got == [b["id"], a["id"], a["id"]]
+
 def test_update_is_partial_and_can_archive(client):
     a = account(client, "Bank", last4="1234")
     r = client.put(f"/accounts/{a['id']}", json={"archived": True})

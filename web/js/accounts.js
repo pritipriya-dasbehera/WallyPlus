@@ -19,7 +19,9 @@ export const account = (id) => (id ? state.accounts.find((a) => a.id === id) || 
 export const active = () => (enabled() ? state.accounts.filter((a) => !a.archived) : []);
 /* Is there anything to show about accounts? Without any, every page is as it was before them */
 export const any = () => enabled() && state.accounts.length > 0;
-export const name = (id) => { const a = account(id); return a ? a.name : id ? t("Another account") : t("No account"); };
+/* What an account is called wherever it is shown: its name, then ••last 4 digits when it has them */
+export const label = (a) => (a.last4 ? a.name + " ••" + a.last4 : a.name);
+export const name = (id) => { const a = account(id); return a ? label(a) : id ? t("Another account") : t("No account"); };
 const cents = (v) => toCents(Number(v));
 
 /* ---------- balances ---------- */

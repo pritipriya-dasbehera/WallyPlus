@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from sqlmodel import Session, select, func
 
 from ..database import get_session
-from ..models.accounts import Account
+from ..models.accounts import Account, label
 from ..models.categories import Category
 from ..models.friends import Friend
 from ..models.statements import Statement
@@ -143,7 +143,7 @@ def tool_list_open_expenses(db, a, s):
 def tool_list_names(db, a, s):
     m = Masker()
     return {"categories": [m.mask(c.name, 60) for c in db.exec(select(Category)).all()],
-            "accounts": [m.mask(x.name, 60) for x in db.exec(select(Account)).all()],
+            "accounts": [m.mask(label(x), 60) for x in db.exec(select(Account)).all()],
             "friends": [{"id": f.id, "name": m.mask(f.name, 60)} for f in db.exec(select(Friend)).all() if not f.archived]}
 
 

@@ -257,6 +257,7 @@ def test_saved_passwords_lifecycle(client, file_key, monkeypatch):
     assert r.status_code == 200
     items = client.get("/statements/passwords").json()["items"]
     assert len(items) == 1 and items[0]["readable"] and PASS not in str(items) and "secret" not in items[0]
+    assert items[0]["account"] == "Bank ••4321"
     secrets = sealed_rows()
     assert len(secrets) == 1 and PASS not in secrets[0][0]
     # the next month's file opens without asking
@@ -322,6 +323,15 @@ def test_unmarked_amounts_are_asked_once_for_the_whole_file(client):
     again = client.put(f"/statements/{st['id']}", json={"unmarked": "out"}).json()
     assert all(r["direction"] == "out" and r["answered"] for r in again["rows_list"])
 
+
+def test_creating_an_account_from_a_hint_keeps_the_digits_out_of_its_name(client):
+    st = up(client, csv()).json()
+    r = client.put(f"/statements/{st['id']}", json={"create_accounts": {"Example Bank 1234": "Example Bank ••1234"}})
+    assert r.status_code == 200, r.text
+    made = [a for a in client.get("/accounts").json() if a["last4"] == "1234"]
+    assert [a["name"] for a in made] == ["Example Bank"]
+    # The same again is refused, not doubled
+    assert client.put(f"/statements/{st['id']}", json={"create_accounts": {"Example Bank 1234": "Example Bank 1234"}}).status_code == 400
 
 def test_choosing_the_account_works_directions_out_again(client):
     a = account(client, "Bank", last4="1111")

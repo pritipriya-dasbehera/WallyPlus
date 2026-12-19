@@ -26,7 +26,9 @@ const cents = (s) => Math.round(parseFloat(s.replace(/[^\d.\-−]/g, "").replace
 let p = await open("desktop", "/accounts");
 // A1 the list
 const names = await p.$$eval(".ac-row h6", (l) => l.map((h) => h.textContent));
-ok(names.join() === "Santander,Cash,Visa,Savings", "A1 the demo's four accounts, in their order", names);
+ok(names.join() === "Santander ••4821,Cash,Visa ••7305,Savings", "A1 the demo's four accounts, in their order", names);
+{ const q = await open("desktop", "/accounts"); await q.click(".ac-row"); await q.waitForSelector(".ac-sum .rec-eye");
+  const eye = await txt(q, ".ac-sum .rec-eye"); ok(!/\d{4}/.test(eye), "A1 the detail eyebrow does not repeat the digits", eye); await q.close(); }
 ok(/Total/.test(await txt(p, ".ac-sum")) && /4 accounts/.test(await txt(p, ".ac-sum")), "A1 a total and how many accounts");
 ok((await p.$$("#side a[href='/accounts']")).length === 1 && (await p.$$("#tabbar a")).length === 4, "A1 a sidebar link; the tab bar keeps its four");
 await p.click(".w-pswitch-b"); await p.waitForTimeout(150);

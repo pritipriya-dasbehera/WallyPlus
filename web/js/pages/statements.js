@@ -45,7 +45,7 @@ function render() {
     '<div class="ac-page st-page">' +
     '<section class="ac-card st-up">' +
     (accts.length ? '<label class="w-sfield"><span>' + esc(t("Account")) + '</span><select id="st-account"><option value="">' + esc(t("Let Wally find out")) + "</option>" +
-      accts.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === accountId ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select></label>" : "") +
+      accts.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === accountId ? " selected" : "") + ">" + esc(A.label(a)) + "</option>").join("") + "</select></label>" : "") +
     '<label class="w-drop" data-k="drop">' + icon("upload", "w-drop-i") + "<b>" + esc(busy ? t("Reading the file…") : t("Drop a statement here, or choose a file")) + "</b><span>" +
     esc(t("PDF, CSV, XLSX or XLS, also with a password. Nothing is added until you check it and confirm.")) + "</span>" +
     '<input type="file" id="st-file" accept=".pdf,.csv,.xls,.xlsx,application/pdf,text/csv" class="w-vh"' + (busy ? " disabled" : "") + '><span class="w-btn ghost" aria-hidden="true">' + esc(t("Choose a file")) + "</span></label></section>" +

@@ -311,7 +311,7 @@ function renderBulk(shown) {
     '<select class="w-mini" id="bk-cat" aria-label="' + esc(t("Change category")) + '"' + dis + '><option value="">' + esc(t("Category…")) + "</option>" + cats.map((c) => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("") + "</select>" +
     (couple() ? '<select class="w-mini" id="bk-who" aria-label="' + esc(t("Change who")) + '"' + dis + '><option value="">' + esc(t("Who…")) + "</option>" + state.people.map((p) => '<option value="' + p.id + '">' + esc(p.name) + "</option>").join("") + '<option value="shared">' + esc(t("Shared evenly")) + "</option></select>" : "") +
     (A.any() ? '<select class="w-mini" id="bk-acct" aria-label="' + esc(t("Change account")) + '"' + dis + '><option value="">' + esc(t("Account…")) + '</option><option value="none">' + esc(t("No account")) + "</option>" +
-      A.active().map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") + "</select>" : "") +
+      A.active().map((a) => '<option value="' + esc(a.id) + '">' + esc(A.label(a)) + "</option>").join("") + "</select>" : "") +
     '<button type="button" class="w-btn ghost" id="bk-exp"' + dis + ">" + icon("download") + esc(t("Export")) + '</button><button type="button" class="w-btn ghost danger" id="bk-del"' + dis + ">" + icon("trash") + esc(t("Delete")) + "</button>";
 }
 

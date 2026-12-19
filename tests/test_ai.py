@@ -781,6 +781,10 @@ def test_mcp_tools_read_masked_data_and_fill_rows_with_the_same_checks(client, m
     assert rows["total"] == 4 and "412345678901" not in text and "swiggy@okaxis" not in text and "ABCDN12345" not in text
     names, _ = tool(client, "list_names")
     assert "Food" in names["categories"] and names["friends"][0]["id"] == sam["id"]
+    # An account is listed as its label, with the digits masked
+    client.post("/accounts", json={"name": "Mycard", "kind": "card", "last4": "4821"})
+    shown = tool(client, "list_names")[0]["accounts"]
+    assert any(x.startswith("Mycard") and "4821" not in x for x in shown)
     found, _ = tool(client, "search_entries", query="dinn")
     assert found and found[0]["text"] == "Dinner" and found[0]["kind"] == "transaction"
     openx, _ = tool(client, "list_open_expenses")

@@ -379,8 +379,8 @@ function renderAccounts() {
   const list = A.active();
   show("accounts", list.length > 0);
   if (!list.length) return;
-  $("s-accounts").innerHTML = list.map((a) => '<a class="s-row s-acct" href="/accounts/' + esc(a.id) + '" data-link><span class="w-ico">' + icon(A.kindIcon(a.kind)) + '</span><span class="s-nm"><span>' + esc(a.name) + "</span><small>" +
-    esc(A.kindLabel(a.kind) + (a.last4 ? " ····" + a.last4 : "")) + '</small></span><span class="s-am amt' + (A.balance(a) < 0 ? " neg" : "") + '">' + esc(f(A.balance(a) / 100)) + "</span></a>").join("");
+  $("s-accounts").innerHTML = list.map((a) => '<a class="s-row s-acct" href="/accounts/' + esc(a.id) + '" data-link><span class="w-ico">' + icon(A.kindIcon(a.kind)) + '</span><span class="s-nm"><span>' + esc(A.label(a)) + "</span><small>" +
+    esc(A.kindLabel(a.kind)) + '</small></span><span class="s-am amt' + (A.balance(a) < 0 ? " neg" : "") + '">' + esc(f(A.balance(a) / 100)) + "</span></a>").join("");
 }
 function renderPeople(r) {
   show("people", couple());

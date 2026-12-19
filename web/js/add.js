@@ -476,7 +476,7 @@ function renderAcct() {
   if (!sel) return;
   const list = A.active().slice(), own = A.account(ad.acct);
   if (own && !list.includes(own)) list.push(own);
-  const opts = '<option value="">' + esc(t("No account")) + "</option>" + list.map((a) => '<option value="' + esc(a.id) + '">' + esc(a.name) + "</option>").join("") +
+  const opts = '<option value="">' + esc(t("No account")) + "</option>" + list.map((a) => '<option value="' + esc(a.id) + '">' + esc(A.label(a)) + "</option>").join("") +
     // An account this device does not know: kept, and shown as such
     (ad.acct && !own ? '<option value="' + esc(ad.acct) + '">' + esc(t("Another account")) + "</option>" : "");
   if (built.acct !== opts) { sel.innerHTML = opts; built.acct = opts; }

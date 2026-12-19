@@ -30,12 +30,13 @@ def _get(db: Session, account_id: str) -> Account:
 def _fold(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
 
-def _unique(db: Session, name: str, except_id: str | None = None):
+def _unique(db: Session, name: str, last4: str, except_id: str | None = None):
+    # Name and last 4 digits together, so two cards of one bank can share a name.
     # Compared here, not in SQL: SQLite folds the case of English letters only
-    key = _fold(name)
+    key = (_fold(name), last4)
     for other in db.exec(select(Account)).all():
-        if other.id != except_id and _fold(other.name) == key:
-            raise HTTPException(status_code=400, detail="There is already an account with this name.")
+        if other.id != except_id and (_fold(other.name), other.last4) == key:
+            raise HTTPException(status_code=400, detail="You already have an account with this name and last 4 digits.")
 
 def _usage(db: Session, account_id: str) -> dict:
     count = lambda stmt: db.exec(stmt).one()
@@ -53,7 +54,7 @@ def read_accounts(db: Annotated[Session, Depends(get_session)]):
 
 @router.post("/accounts", response_model=AccountPublic)
 def create_account(body: AccountCreate, db: Annotated[Session, Depends(get_session)]):
-    _unique(db, body.name)
+    _unique(db, body.name, body.last4)
     position = (db.exec(select(func.max(Account.position))).first() or 0) + 1
     account = Account(**body.model_dump(exclude={"balance_date"}), balance_date=body.balance_date or household_today(db), position=position)
     db.add(account)
@@ -76,11 +77,11 @@ def reorder_accounts(ids: list[str], db: Annotated[Session, Depends(get_session)
 def update_account(account_id: str, body: AccountUpdate, db: Annotated[Session, Depends(get_session)]):
     account = _get(db, account_id)
     changes = body.model_dump(exclude_unset=True)
-    if "name" in changes:
-        _unique(db, changes["name"], account.id)
     account.sqlmodel_update(changes)
     if account.kind == "cash":
         account.last4 = ""  # cash has no digits, whether it just became cash or was already
+    if {"name", "last4", "kind"} & changes.keys():
+        _unique(db, account.name, account.last4, account.id)
     db.add(account)
     db.commit()
     db.refresh(account)

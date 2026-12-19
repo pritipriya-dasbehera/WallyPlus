@@ -102,7 +102,7 @@ function filterBody(phone) {
       cats.map((c) => { const on = S.cats.has(c), col = cc(c); return '<button type="button" class="w-chip' + (on ? " tx-con" : "") + '" data-fc="' + esc(c) + '" aria-pressed="' + on + '"' + (on ? ' style="--cc:' + col + '"' : "") + '><span class="w-cdot" style="background:' + col + '"></span>' + esc(c) + "</button>"; }).join("") + "</div>" +
     // Which account: one of them, or the entries that have none
     (A.any() ? '<div class="tx-flabel">' + esc(t("Account")) + '</div><div class="w-chips tx-fchips">' +
-      [["none", t("No account")]].concat(state.accounts.filter((a) => !a.archived || S.acct === a.id).map((a) => [a.id, a.name])).map(([v, l]) => { const on = S.acct === v; return '<button type="button" class="w-chip' + (on ? " on" : "") + '" data-fa="' + esc(v) + '" aria-pressed="' + on + '">' + esc(l) + "</button>"; }).join("") + "</div>" : "") +
+      [["none", t("No account")]].concat(state.accounts.filter((a) => !a.archived || S.acct === a.id).map((a) => [a.id, A.label(a)])).map(([v, l]) => { const on = S.acct === v; return '<button type="button" class="w-chip' + (on ? " on" : "") + '" data-fa="' + esc(v) + '" aria-pressed="' + on + '">' + esc(l) + "</button>"; }).join("") + "</div>" : "") +
     // Friends: what is shared with them, or what one paid for you
     (FR.any() ? '<div class="tx-flabel">' + esc(t("Friends")) + '</div><div class="w-chips tx-fchips"><button type="button" class="w-chip' + (S.fr ? " on" : "") + '" data-ff="1" aria-pressed="' + S.fr + '">' + esc(t("Shared with friends")) + "</button></div>" : "") +
     '<div class="tx-flabel">' + esc(t("Amount")) + "</div>" + seg("tx-famt", am.map(([k, l]) => [k, l]), (am.find((x) => x[2]) || ["custom"])[0], t("Amount"), "tx-fseg") +

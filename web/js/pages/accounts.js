@@ -42,7 +42,7 @@ function render() {
   // An account that is gone (deleted from another device, say): back to the list
   if (ui.id && !A.account(ui.id)) { ui.id = null; history.replaceState(history.state, "", "/accounts"); }
   const a = A.account(ui.id);
-  const title = a ? esc(a.name) : t("Accounts");
+  const title = a ? esc(A.label(a)) : t("Accounts");
   root.innerHTML =
     (a ? '<a class="w-link ac-back" href="/accounts" data-link>' + icon("left") + esc(t("Accounts")) + "</a>" : "") +
     '<header class="w-head s-head ac-head"><div class="s-titlew"><h3 class="s-title">' + title + "</h3></div>" +
@@ -70,11 +70,11 @@ function list() {
     (old.length ? '<details class="w-panel ac-old"><summary>' + esc(tn(old.length, "{n} archived account", "{n} archived accounts")) + '</summary><div class="w-list">' + old.map((a) => row(a, 0, 0, true)).join("") + "</div></details>" : "");
 }
 function row(a, i, n, archived) {
-  const sub = A.kindLabel(a.kind) + (a.last4 ? " ····" + a.last4 : "");
-  const inner = '<span class="w-ico ac-ico">' + icon(A.kindIcon(a.kind)) + "</span><div><h6>" + esc(a.name) + "</h6><p>" + esc(sub) + '</p></div><span class="w-amt amt">' + m(A.balance(a)) + "</span>";
+  const sub = A.kindLabel(a.kind);
+  const inner = '<span class="w-ico ac-ico">' + icon(A.kindIcon(a.kind)) + "</span><div><h6>" + esc(A.label(a)) + "</h6><p>" + esc(sub) + '</p></div><span class="w-amt amt">' + m(A.balance(a)) + "</span>";
   if (!ui.order || archived) return '<a class="w-li ac-row" href="/accounts/' + esc(a.id) + '" data-link>' + inner + "</a>";
   // Reordering: the same row with its own up and down, not a link
-  const mv = (k, ic, label) => '<button type="button" class="w-x" data-mv="' + k + '" data-id="' + esc(a.id) + '" aria-label="' + esc(label + ": " + a.name) + '"' + ((k < 0 && i === 0) || (k > 0 && i === n - 1) ? " disabled" : "") + ">" + icon(ic) + "</button>";
+  const mv = (k, ic, label) => '<button type="button" class="w-x" data-mv="' + k + '" data-id="' + esc(a.id) + '" aria-label="' + esc(label + ": " + A.label(a)) + '"' + ((k < 0 && i === 0) || (k > 0 && i === n - 1) ? " disabled" : "") + ">" + icon(ic) + "</button>";
   return '<div class="w-li ac-row ac-moving">' + inner + '<span class="ac-mv">' + mv(-1, "up", t("Move up")) + mv(1, "down", t("Move down")) + "</span></div>";
 }
 
@@ -92,7 +92,7 @@ function detail(a) {
   }
   if (!marked && shown.length === hist.length) html += known;
   const more = hist.length > shown.length ? '<button type="button" class="w-link ac-more" data-act="more">' + esc(t("Show {n} more", { n: Math.min(PAGE, hist.length - shown.length) })) + "</button>" : "";
-  const sub = A.kindLabel(a.kind) + (a.last4 ? " ····" + a.last4 : "") + (a.archived ? " · " + t("Archived") : "");
+  const sub = A.kindLabel(a.kind) + (a.archived ? " · " + t("Archived") : "");
   // What the figure is, and what it leaves out: nothing here claims more than it counts
   const notes = [t("Balance today")];
   if (inc) notes.push(tn(inc, "{n} entry on or before {date} is already in the balance", "{n} entries on or before {date} are already in the balance", { date: dlabY(a.balance_date) }));
@@ -258,7 +258,7 @@ async function archive(a, on) {
   try { A.upsertAccount(await PUT("/accounts/" + a.id, { archived: on })); } catch (e) { dialogError(e.message); return; }
   closeDialog();
   refresh({ accounts: true });
-  toast(on ? t("{name} archived", { name: a.name }) : t("{name} is in use again", { name: a.name }), async () => { A.upsertAccount(await PUT("/accounts/" + a.id, { archived: !on })); refresh({ accounts: true }); });
+  toast(on ? t("{name} archived", { name: A.label(a) }) : t("{name} is in use again", { name: A.label(a) }), async () => { A.upsertAccount(await PUT("/accounts/" + a.id, { archived: !on })); refresh({ accounts: true }); });
 }
 
 /* ---------- deleting ---------- */
@@ -267,7 +267,7 @@ async function removeFlow(a) {
   try { use = await GET("/accounts/" + a.id + "/usage"); } catch (e) { dialogError(e.message); return; }
   closeDialog();
   if (!use.transactions && !use.rules && !use.transfers) {
-    if (!(await confirmDialog(esc(t("Delete {name}?", { name: a.name })), esc(t("Nothing is in it. This can’t be undone.")), esc(t("Delete")), true))) return;
+    if (!(await confirmDialog(esc(t("Delete {name}?", { name: A.label(a) })), esc(t("Nothing is in it. This can’t be undone.")), esc(t("Delete")), true))) return;
     try { await DEL("/accounts/" + a.id); } catch (e) { errorToast(e); return; }
     return afterDelete(a);
   }
@@ -280,18 +280,18 @@ function moveSheet(a, use) {
     use.transfers ? tn(use.transfers, "{n} transfer", "{n} transfers") : "",
   ].filter(Boolean));
   // Transfers need an account on both sides: they can only move to another one
-  const options = state.accounts.filter((x) => x.id !== a.id).map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + "</option>").join("") +
+  const options = state.accounts.filter((x) => x.id !== a.id).map((x) => '<option value="' + esc(x.id) + '">' + esc(A.label(x)) + "</option>").join("") +
     (use.transfers ? "" : '<option value="none">' + esc(t("No account")) + "</option>");
   // What the move does to the balances, said before it is confirmed: this account's own starting balance goes with it
   const effect = (id) => {
     const to = A.account(id);
-    if (!to) return t("{name}’s balance of {balance} is not moved. These entries will have no account.", { name: a.name, balance: bdiText(toCents(Number(a.balance))) });
+    if (!to) return t("{name}’s balance of {balance} is not moved. These entries will have no account.", { name: A.label(a), balance: bdiText(toCents(Number(a.balance))) });
     const now = A.balance(to), delta = A.moveEffect(a, to);
-    return t("{name}’s balance of {balance} is not moved, it goes with the account. {target} goes from {from} to {to}.", { name: a.name, balance: bdiText(toCents(Number(a.balance))), target: to.name, from: bdiText(now), to: bdiText(now + delta) });
+    return t("{name}’s balance of {balance} is not moved, it goes with the account. {target} goes from {from} to {to}.", { name: A.label(a), balance: bdiText(toCents(Number(a.balance))), target: A.label(to), from: bdiText(now), to: bdiText(now + delta) });
   };
   openDialog({
-    title: esc(t("Delete {name}?", { name: a.name })), ok: t("Move and delete"), danger: true, kind: "sheet",
-    body: '<p class="w-glf">' + esc(t("{list} belong to {name}. Move them to another account, or archive it instead.", { list: what, name: a.name })) + "</p>" +
+    title: esc(t("Delete {name}?", { name: A.label(a) })), ok: t("Move and delete"), danger: true, kind: "sheet",
+    body: '<p class="w-glf">' + esc(t("{list} belong to {name}. Move them to another account, or archive it instead.", { list: what, name: A.label(a) })) + "</p>" +
       '<div class="w-gl">' + pickRow("", "ac-move", "lbl-acm", t("Move them to"), false, options) + "</div>" +
       '<p class="w-glf" id="ac-movenote" aria-live="polite"></p>' +
       '<div class="w-gl"><button type="button" class="w-gr acc" id="ac-arch2">' + esc(t("Archive instead")) + "</button></div>",
@@ -315,5 +315,5 @@ async function afterDelete(a) {
   try { await Promise.all([A.reload(), reloadLedger(), reloadRules()]); } catch (e) { errorToast(e); }
   if (ui.id === a.id) { ui.id = null; navigate("/accounts", { replace: true }); }
   refresh({ accounts: true, tx: true, rules: true });
-  toast(t("{name} deleted", { name: a.name }));
+  toast(t("{name} deleted", { name: A.label(a) }));
 }

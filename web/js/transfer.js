@@ -12,6 +12,7 @@
 import { t, esc, f, state, POST, PUT, DEL, TODAY, icon, dlab } from "./core.js";
 import { openDialog, closeDialog, dialogError, toast } from "./ui.js";
 import { refresh } from "./shell.js";
+import * as A from "./accounts.js";
 import { active, upsertTransfer, removeTransfer, lastHere, name, parseMoney } from "./accounts.js";
 import * as FR from "./friends.js";
 import { pickRow, syncPicks } from "./add/phone.js";
@@ -39,7 +40,7 @@ export function openTransfer(o) {
     const mine = first ? first.id : "";
     if (o.dir === "to") { from = mine; to = "f:" + o.friend; } else { from = "f:" + o.friend; to = mine; }
   } else { from = first ? first.id : ""; to = second ? second.id : ""; }
-  const opts = (id) => list.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === id ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") +
+  const opts = (id) => list.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === id ? " selected" : "") + ">" + esc(A.label(a)) + "</option>").join("") +
     mates.map((x) => '<option value="f:' + esc(x.id) + '"' + ("f:" + x.id === id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") +
     (mates.length ? '<option value=""' + (id === "" ? " selected" : "") + ">" + esc(t("No account")) + "</option>" : "");
   const start = edit ? edit.amount : o.amount !== undefined && o.amount !== "" ? String(o.amount) : "";

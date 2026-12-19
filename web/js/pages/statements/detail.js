@@ -92,7 +92,7 @@ function render(keep) {
 
 function top() {
   const c = S.counts, chooser = S.status === "done" ? "<b>" + esc(accName(S.account_id)) + "</b>" :
-    '<select id="st-acct" aria-label="' + esc(t("Account")) + '"><option value="">' + esc(t("No account")) + "</option>" + accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === S.account_id ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select>";
+    '<select id="st-acct" aria-label="' + esc(t("Account")) + '"><option value="">' + esc(t("No account")) + "</option>" + accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === S.account_id ? " selected" : "") + ">" + esc(A.label(a)) + "</option>").join("") + "</select>";
   // A file that names its own accounts (UPI) is answered line by line in questions(); only a one-account file asks here
   const several = S.status !== "done" && (S.accounts_in_file || []).length > 0;
   const period = S.period_from && S.period_to ? dlab(S.period_from) + " – " + dlab(S.period_to) : "—";
@@ -126,12 +126,12 @@ function questions() {
     html += '<section class="ac-card st-q"><b>' + esc(t("Accounts in this file")) + "</b><p>" + esc(t("This file names the account of each payment. Say which of yours each one is.")) + "</p>" + hints.map((h) => {
       const cur = S.account_map[h] || "";
       return '<label class="w-sfield st-acc"><span>' + esc(h) + " " + count(rowsOf().filter((r) => r.account_hint === h).length) + '</span><select data-hint="' + esc(h) + '"><option value=""' + (cur ? "" : " selected") + ">" + esc(t("Not one of mine yet")) + "</option>" +
-        accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === cur ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select>" +
+        accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === cur ? " selected" : "") + ">" + esc(A.label(a)) + "</option>").join("") + "</select>" +
         (cur ? "" : '<button type="button" class="w-link" data-newacct="' + esc(h) + '">' + esc(t("Create it")) + "</button>") + "</label>";
     }).join("") +
       // Rows that name no account go to the statement's own account
       (noHint ? '<label class="w-sfield st-acc"><span>' + esc(t("Rows that name no account")) + " " + count(noHint) + '</span><select id="st-acct" aria-label="' + esc(t("Account")) + '"><option value="">' + esc(t("No account")) + "</option>" +
-        accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === S.account_id ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select></label>" : "") + "</section>";
+        accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === S.account_id ? " selected" : "") + ">" + esc(A.label(a)) + "</option>").join("") + "</select></label>" : "") + "</section>";
   }
   if (S.unread && S.unread.length) {
     html += '<section class="ac-card st-unread"><b>' + icon("alert") + esc(tn(S.unread.length, "{n} line could not be read", "{n} lines could not be read")) + "</b><p>" +
@@ -167,7 +167,7 @@ function same_() {
 function typeOptions(v, dir) { return [["expense", t("Expense")], ["income", t("Income")], ["transfer", t("Transfer")]].filter(([k]) => !(dir === "in" && k === "expense") && !(dir === "out" && k === "income")).map(([k, l]) => '<option value="' + k + '"' + (k === v ? " selected" : "") + ">" + esc(l) + "</option>").join(""); }
 function sideOptions(r) {
   const own = accts().filter((a) => a.id !== r.account_id), fr = FR.active();
-  return '<option value="">' + esc(t("Choose")) + "</option>" + (own.length ? '<optgroup label="' + esc(t("Accounts")) + '">' + own.map((a) => '<option value="a:' + esc(a.id) + '"' + (r.other_account === a.id ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</optgroup>" : "") +
+  return '<option value="">' + esc(t("Choose")) + "</option>" + (own.length ? '<optgroup label="' + esc(t("Accounts")) + '">' + own.map((a) => '<option value="a:' + esc(a.id) + '"' + (r.other_account === a.id ? " selected" : "") + ">" + esc(A.label(a)) + "</option>").join("") + "</optgroup>" : "") +
     (fr.length ? '<optgroup label="' + esc(t("Friends")) + '">' + fr.map((x) => '<option value="f:' + esc(x.id) + '"' + (r.other_friend === x.id ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</optgroup>" : "");
 }
 function statusText(r) {
@@ -522,7 +522,7 @@ function sheet(r) {
     '<label class="w-sfield"><span>' + esc(t("Amount")) + '</span><input id="sh-amount" inputmode="decimal" value="' + esc(r.amount) + '"></label>' +
     (r.direction ? "" : '<label class="w-sfield"><span>' + esc(t("Money")) + '</span><select id="sh-dir"><option value="">' + esc(t("Choose")) + '</option><option value="out">' + esc(t("Money out")) + '</option><option value="in">' + esc(t("Money in")) + "</option></select></label>") +
     '<label class="w-sfield"><span>' + esc(t("Type")) + '</span><select id="sh-type">' + typeOptions(r.type, r.direction) + "</select></label>" +
-    (accts().length ? '<label class="w-sfield"><span>' + esc(t("Account")) + '</span><select id="sh-acct"><option value="">' + esc(t("No account")) + "</option>" + accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === r.account_id ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select></label>" : "") +
+    (accts().length ? '<label class="w-sfield"><span>' + esc(t("Account")) + '</span><select id="sh-acct"><option value="">' + esc(t("No account")) + "</option>" + accts().map((a) => '<option value="' + esc(a.id) + '"' + (a.id === r.account_id ? " selected" : "") + ">" + esc(A.label(a)) + "</option>").join("") + "</select></label>" : "") +
     (r.type === "transfer" ? '<label class="w-sfield"><span>' + esc(r.direction === "in" ? t("From") : t("To")) + '</span><select id="sh-other">' + sideOptions(r) + "</select></label>"
       : '<label class="w-sfield"><span>' + esc(t("Category")) + '</span><input id="sh-cat" list="sh-cats" value="' + esc(r.category || "") + '"><datalist id="sh-cats">' + cats + "</datalist></label>") +
     (couple() && r.type !== "transfer" ? '<label class="w-sfield"><span>' + esc(t("Whose")) + '</span><select id="sh-person"><option value="shared"' + (r.shared || r.person_id == null ? " selected" : "") + ">" + esc(t("Shared")) + "</option>" + state.people.map((p) => '<option value="' + p.id + '"' + (r.person_id === p.id ? " selected" : "") + ">" + esc(p.name) + "</option>").join("") + "</select></label>" : "") +

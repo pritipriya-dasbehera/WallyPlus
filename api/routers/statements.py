@@ -18,7 +18,8 @@ from sqlmodel import Session, select, func
 
 from .. import database
 from ..database import get_session
-from ..models.accounts import Account, Transfer, sides_problem
+from .accounts import _unique
+from ..models.accounts import Account, Transfer, label as account_label, sides_problem
 from ..models.details import Reference
 from ..models.friends import Friend, Settlement
 from ..models.statements import SavedPassword, Statement, StatementFormat, StatementRef, StatementRow
@@ -254,7 +255,7 @@ def list_parsers():
 @router.get("/statements/passwords")
 def list_passwords(db: Annotated[Session, Depends(get_session)]):
     """Never a password: the source, the account and the last use. `readable` is False when the key is missing or changed."""
-    accounts = {a.id: a.name for a in db.exec(select(Account)).all()}
+    accounts = {a.id: account_label(a) for a in db.exec(select(Account)).all()}
     labels = {p["id"]: p["label"] for p in registry.list_parsers()}
     items = [{"id": s.id, "label": s.label, "parser": s.parser, "parser_label": labels.get(s.parser, s.parser), "account_id": s.account_id,
               "account": accounts.get(s.account_id, ""), "created_at": s.created_at, "last_used_at": s.last_used_at,
@@ -440,7 +441,11 @@ def edit_statement(statement_id: str, body: StatementEdit, db: Annotated[Session
     if body.create_accounts:
         for hint, name in body.create_accounts.items():
             kind = "card" if st.info.get("account_kind") == "card" else "bank"
-            made = Account(name=(name or hint).strip()[:60] or "Account", kind=kind, last4=matching._last4(hint), position=99)
+            last4 = matching._last4(hint)
+            # The digits are shown after the name, so they are not kept in it too
+            clean = re.sub(r"[\s•·*xX#.\-]*" + re.escape(last4) + r"[\s•·*xX#.\-]*$", "", (name or hint).strip()) if last4 else (name or hint).strip()
+            made = Account(name=clean[:60] or "Account", kind=kind, last4=last4, position=99)
+            _unique(db, made.name, made.last4)
             db.add(made)
             db.flush()
             body.account_map = {**(body.account_map or {}), hint: made.id}

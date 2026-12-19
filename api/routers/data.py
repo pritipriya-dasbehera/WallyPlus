@@ -17,7 +17,7 @@ from sqlmodel import Session, select, func
 
 from ..database import get_session
 from ..models.app import AppConfig, PUBLIC_KEYS
-from ..models.accounts import Account
+from ..models.accounts import Account, label
 from ..models.money import ImportRule, ImportRuleCreate
 from ..models.people import Person
 from ..models.transactions import Transaction
@@ -122,7 +122,11 @@ def import_preview(
         raise HTTPException(status_code=400, detail="This file has no rows.")
     refs = import_refs(rows)
     people = {p.name.lower(): p.id for p in db.exec(select(Person)).all()}
-    accounts = {a.name.lower(): a.id for a in db.exec(select(Account)).all()}
+    # A file may name an account as shown ("Name ••1234") or by its name alone (the first one with it)
+    accounts = {}
+    for a in db.exec(select(Account)).all():
+        accounts.setdefault(a.name.lower(), a.id)
+        accounts[label(a).lower()] = a.id
     rules = db.exec(select(ImportRule).order_by(ImportRule.position, ImportRule.id)).all()
     known = set(db.exec(select(Transaction.import_ref).where(Transaction.import_ref.in_(refs))).all())
     past = past_choices(db, rows)

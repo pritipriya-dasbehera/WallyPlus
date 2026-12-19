@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from sqlmodel import Session, select, func
 
-from ...models.accounts import Account, Transfer
+from ...models.accounts import Account, Transfer, label
 from ...models.friends import Friend, Settlement
 from ...models.statements import StatementRow
 from ...models.transactions import Transaction
@@ -159,7 +159,7 @@ def build_batch(db: Session, chosen: list, all_rows: list) -> Batch:
     friends = [x for x in db.exec(select(Friend).order_by(Friend.created_date)).all() if not x.archived]
     fr_ids = {f"f{i + 1}": x.id for i, x in enumerate(friends)}
     fr_by_id = {v: k for k, v in fr_ids.items()}
-    accounts = {a.id: a.name for a in db.exec(select(Account)).all()}
+    accounts = {a.id: label(a) for a in db.exec(select(Account)).all()}
     costs_list = open_costs(db, pending_links(all_rows)) if friends else []
     costs_by_friend = {c["friend"] for c in costs_list}
     wanted_sets = {r.id: wants(r, bool(friends), lambda fid: fid in costs_by_friend) for r in chosen}
