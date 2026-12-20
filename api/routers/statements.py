@@ -601,12 +601,9 @@ def _apply(db: Session, st: Statement, r: StatementRow, body: RowEdit, sent: set
         # "Not the same": a new entry that starts from the one it was taken for, so the category need not be picked again
         cand = db.get(Transaction, UUID(r.match_id)) if matching._uuid(r.match_id) else None
         if cand:
-            if f.get("category") != "user" and not (r.category or "").strip() and cand.category and cand.category != matching.UNCATEGORISED:
-                r.category, f["category"] = cand.category, "match"
-            if f.get("person") != "user" and r.person_id is None and not r.shared:
-                r.person_id, r.shared, f["person"] = cand.person_id, cand.person_id is None, "match"
-            if f.get("tags") != "user" and not r.tags and cand.tags:
-                r.tags, f["tags"] = list(cand.tags), "match"
+            r.filled = f
+            matching.copy_from_entry(r, cand)
+            f = dict(r.filled)
     if r.type != "transfer":
         r.other_account = r.other_friend = None
         r.settles = None

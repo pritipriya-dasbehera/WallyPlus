@@ -215,6 +215,7 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
         if r.filled.get("action") == "user" or (only is not None and r.id not in only):
             continue
         r.status, r.action, r.match_kind, r.match_id, r.reason = "new", "", "", "", ""
+        _forget_match(r)
         cents = to_cents(r.amount)
         side = "from" if r.direction == "out" else "to"
         # 1: this exact row is in Wally already
@@ -244,6 +245,8 @@ def _take(r, hit, side, taken_tx, taken_side) -> None:
     kind, target, status, why = hit
     r.status, r.match_kind, r.match_id, r.reason = status, kind, target.id.hex if kind == "transaction" else target.id, why
     if status != "matched":
+        if kind == "transaction" and r.type != "transfer":
+            copy_from_entry(r, target)
         return   # a guess reserves nothing
     r.action = "match"
     if kind == "transfer":
@@ -252,6 +255,33 @@ def _take(r, hit, side, taken_tx, taken_side) -> None:
         taken_side.add((r.match_id, side))
     else:
         taken_tx.add(r.match_id)
+
+
+def copy_from_entry(r, cand) -> None:
+    """Fill what is still blank on the row (category, person, tags) from the entry it may be the same as."""
+    f = dict(r.filled)
+    if f.get("category") != "user" and not (r.category or "").strip() and cand.category and cand.category != UNCATEGORISED:
+        r.category, f["category"] = cand.category, "match"
+    if f.get("person") != "user" and r.person_id is None and not r.shared:
+        r.person_id, r.shared, f["person"] = cand.person_id, cand.person_id is None, "match"
+    if f.get("tags") != "user" and not r.tags and cand.tags:
+        r.tags, f["tags"] = list(cand.tags), "match"
+    r.filled = f
+
+
+def _forget_match(r) -> None:
+    """Drop what an earlier guess copied onto the row, so a rematch never leaves it behind."""
+    f = dict(r.filled)
+    if f.get("category") == "match":
+        r.category = ""
+        f.pop("category")
+    if f.get("person") == "match":
+        r.person_id, r.shared = None, False
+        f.pop("person")
+    if f.get("tags") == "match":
+        r.tags = []
+        f.pop("tags")
+    r.filled = f
 
 
 def _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db):

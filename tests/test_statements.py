@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from api import database
 from api.services.statements import testkit as kit
 from tests.test_accounts import account, start_encrypting
-from tests.test_api import TODAY, client, expense, make_client  # noqa: F401 (the fixtures)
+from tests.test_api import TODAY, client, couple, expense, make_client  # noqa: F401 (the fixtures)
 from tests.test_friends import friend
 
 pytest.importorskip("reportlab")
@@ -764,7 +764,8 @@ def test_not_the_same_copies_the_category_of_the_entry_it_was_taken_for(client):
     expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Cash stuff")
     st = up(client, csv(), account_id=a["id"]).json()
     atm = row_of(st, "ATM")
-    assert atm["status"] == "possible" and atm["match_id"] and "category" not in atm["attention"] and atm["category"] == ""
+    assert atm["status"] == "possible" and atm["match_id"] and "category" not in atm["attention"]
+    assert atm["category"] == "Cash stuff" and atm["filled"]["category"] == "match"
     got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"action": "add", "type": "expense"}).json()["row"]
     assert got["category"] == "Cash stuff" and got["filled"]["category"] == "match" and got["attention"] == []
 
@@ -820,3 +821,51 @@ def test_not_the_same_copies_person_and_tags(client):
     atm = row_of(st, "ATM")
     got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"action": "add", "type": "expense"}).json()["row"]
     assert got["tags"] == ["trip"] and got["filled"]["tags"] == "match"
+
+
+def test_a_possible_row_already_shows_person_and_tags_of_its_entry(client):
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Misc", tags=["trip"])
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    assert atm["status"] == "possible" and atm["tags"] == ["trip"] and atm["filled"]["tags"] == "match"
+    assert atm["filled"]["person"] == "match" and atm["shared"] is True
+
+
+def test_a_possible_row_does_not_copy_uncategorised(client):
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Uncategorised")
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    assert atm["status"] == "possible" and atm["category"] == "" and "category" not in atm["filled"]
+
+
+def test_a_possible_row_copies_a_real_person(couple):
+    client, alex, ana = couple
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Misc", person_id=ana)
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    assert atm["status"] == "possible" and atm["person_id"] == ana and atm["shared"] is False and atm["filled"]["person"] == "match"
+
+
+def test_a_rematch_forgets_what_a_guess_copied(client):
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Cash stuff", tags=["trip"])
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    assert atm["category"] == "Cash stuff" and atm["tags"] == ["trip"]
+    got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"amount": "5001.00"}).json()["row"]
+    assert got["status"] != "possible" and got["category"] != "Cash stuff" and got["tags"] == []
+    assert got["person_id"] is None and got["shared"] is False
+    assert "match" not in [got["filled"].get(k) for k in ("category", "person", "tags")]
+
+
+def test_a_category_typed_on_a_possible_row_survives_a_rematch(client):
+    a = account(client, "Bank")
+    expense(client, name="Something", amount="5000.00", date="2025-03-15", account_id=a["id"], category="Cash stuff")
+    st = up(client, csv(), account_id=a["id"]).json()
+    atm = row_of(st, "ATM")
+    client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"category": "Mine"})
+    got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"amount": "5001.00"}).json()["row"]
+    assert got["category"] == "Mine" and got["filled"]["category"] == "user"
