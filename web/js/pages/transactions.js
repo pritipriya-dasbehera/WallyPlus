@@ -7,17 +7,19 @@ import { $, state, t, tn, esc, f, ym, ymAdd, ds, addD, TODAY, on, amt, icon, rer
 import { hideTip, empty, trapFocus, stepLabels } from "../ui.js";
 import { headActions, scopeSwitch } from "../shell.js";
 import { dayMap, schedMap, monthGrid, gridHover, noSpendText } from "../calendar.js";
-import { S, RANGES, parseQ, txRange, txFiltered, scopeLabel, fromQuery, toQuery, clearHay, lastDay, firstDay, filtering, recent, addRecent, clearRecent, bySize } from "./transactions/query.js";
+import { S, RANGES, parseQ, txRange, txFiltered, scopeLabel, fromQuery, toQuery, clearHay, lastDay, firstDay, filtering, recent, addRecent, clearRecent, bySize, txTransfers, withTransfers } from "./transactions/query.js";
 import { TxList, buildItems } from "./transactions/list.js";
 import { txPanel, dayPanel } from "./transactions/panel.js";
 import { deleteTx, bulkDelete, bulkCategory, bulkPerson, bulkAccount, exportCsv } from "./transactions/actions.js";
 import * as A from "../accounts.js";
+import { openTransfer } from "../transfer.js";
 import { openRangeSheet, openFilter, closeFilter, filterCount } from "./transactions/sheets.js";
 
 let root = null;
 let list = null;
 let mounted = false;
-let cur = { list: [], listNoDay: [], R: null, P: null };
+// list: the transactions shown, which every sum, export and bulk change reads. rows: the same with the transfers among them
+let cur = { list: [], listNoDay: [], rows: [], moves: 0, R: null, P: null };
 let lastPick = null; // for shift-click ranges in Select mode
 const MQ = { wide: matchMedia("(min-width: 1280px)"), phone: matchMedia("(max-width: 767px)") };
 const layout = () => (MQ.wide.matches ? "wide" : MQ.phone.matches ? "phone" : "slide");
@@ -141,7 +143,7 @@ let rankKey = "";
 function render() {
   if (!mounted || !$("tx-main")) return;
   hideTip();
-  const none = !state.tx.length;
+  const none = !state.tx.length && !state.transfers.length;
   $("tx-none").hidden = !none;
   $("tx-main").hidden = none;
   root.querySelector(".tx-page").classList.toggle("is-empty", none);
@@ -161,12 +163,15 @@ function render() {
   const cal = S.view === "cal";
   let shown = txFiltered(R, P);
   const noDay = S.day ? txFiltered(R, P, true) : shown;
-  if (S.sort === "amount" && !cal) shown = bySize(shown);
-  cur = { P, R, list: shown, listNoDay: noDay };
-  if (S.sel && !shown.some((x) => x.id === S.sel)) { S.sel = null; S.open = false; }
-  if (!S.sel && shown.length) S.sel = shown[0].id;
-  if (S.picked.size) { const ids = new Set(shown.map((x) => x.id)); S.picked = new Set([...S.picked].filter((id) => ids.has(id))); }
   if (cal) { S.selMode = false; S.picked.clear(); }
+  // Select mode is for transactions only: transfers are left out of it, so none can be picked
+  const moves = cal || S.selMode ? [] : txTransfers(R, P);
+  let rows = withTransfers(shown, moves);
+  if (S.sort === "amount" && !cal) { shown = bySize(shown); rows = bySize(rows); }
+  cur = { P, R, list: shown, listNoDay: noDay, rows, moves: moves.length };
+  if (S.sel && !rows.some((x) => x.id === S.sel)) { S.sel = null; S.open = false; }
+  if (!S.sel && rows.length) S.sel = (shown[0] || rows[0]).id;
+  if (S.picked.size) { const ids = new Set(shown.map((x) => x.id)); S.picked = new Set([...S.picked].filter((id) => ids.has(id))); }
 
   renderHead(R, P);
   renderTools(R, P, shown);
@@ -174,7 +179,7 @@ function render() {
   $("tx-listp").hidden = cal;
   $("tx-body").classList.toggle("cal", cal);
   if (cal) renderCal(R, noDay);
-  else { renderList(R, P, shown); renderBulk(shown); renderInsp(); }
+  else { renderList(R, P, rows); renderBulk(shown); renderInsp(); }
   syncUrl();
 }
 
@@ -272,7 +277,7 @@ function renderTools(R, P, shown) {
   let inc = 0, out = 0;
   for (const x of shown) { if (x.type === "income") inc += amt(x); else out += amt(x); }
   const n = shown.length;
-  $("tx-count").innerHTML = '<span class="tx-n">' + esc(state.scope === "all" ? tn(n, "{n} transaction", "{n} transactions") : tn(n, "{n} transaction for {name}", "{n} transactions for {name}", { name: pname(state.scope) })) + "</span>" +
+  $("tx-count").innerHTML = '<span class="tx-n">' + esc(S.type === "transfer" ? tn(cur.moves, "{n} transfer", "{n} transfers") : state.scope === "all" ? tn(n, "{n} transaction", "{n} transactions") : tn(n, "{n} transaction for {name}", "{n} transactions for {name}", { name: pname(state.scope) })) + "</span>" +
     (inc ? '<span class="tx-sumi">' + esc(t("In")) + ' <b class="pos amt">' + esc(f(inc)) + "</b></span>" : "") + (out ? '<span class="tx-sumi">' + esc(t("Out")) + ' <b class="amt">' + esc(f(out)) + "</b></span>" : "");
 }
 
@@ -281,6 +286,7 @@ function renderTools(R, P, shown) {
 /* Sorted by amount there are no day headers, so each row says its date */
 function rowOpts(x) {
   const tab = x.id === S.sel, date = S.sort === "amount";
+  if (x.tr) return { tab, date };   // never marked selected: the panel shows nothing for it
   return S.selMode ? { check: S.picked.has(x.id), tab, date } : { sel: tab && (S.open || layout() !== "phone"), tab, date };
 }
 function renderList(R, P, shown) {
@@ -331,7 +337,7 @@ function renderCal(R, noDay) {
   const [y, m] = R.month, mk = ds(y, m, 1).slice(0, 7);
   if (!S.calDay || S.calDay.slice(0, 7) !== mk) S.calDay = TODAY.slice(0, 7) === mk ? TODAY : noDay.length ? noDay[0].d : ds(y, m, 1);
   const by = dayMap(noDay);
-  const sched = S.q.trim() ? {} : schedMap(y, m, (r, inc) => !((S.type !== "all" && (S.type === "income") !== inc) || (S.cats.size && !S.cats.has(r.c)) || (S.shared && r.p !== null)));
+  const sched = S.q.trim() ? {} : schedMap(y, m, (r, inc) => !((S.type !== "all" && S.type !== (inc ? "income" : "expense")) || (S.cats.size && !S.cats.has(r.c)) || (S.shared && r.p !== null)));
   const g = monthGrid(y, m, by, sched, S.calDay, "cd", layout() === "phone");
   $("tx-cal").innerHTML = g.html;
   gridHover($("tx-cal"), "cd", by, sched);
@@ -410,7 +416,7 @@ function duplicate(x) {
 function remove(x) {
   if (!x) return;
   // The next row takes the selection, so ⌫ ⌫ ⌫ works through a list
-  const rows = list.rows, i = rows.findIndex((y) => y.id === x.id), next = rows[i + 1] || rows[i - 1];
+  const rows = list.rows.filter((y) => !y.tr), i = rows.findIndex((y) => y.id === x.id), next = rows[i + 1] || rows[i - 1];
   S.sel = next ? next.id : null;
   const hadFocus = $("tx-list").contains(document.activeElement);
   deleteTx(x).then(() => { if (hadFocus && S.sel && mounted) list.reveal(S.sel, true); });
@@ -422,7 +428,7 @@ function onClick(ev) {
   if (act && !act.disabled) {
     const a = act.dataset.act, x = selected();
     switch (a) {
-      case "filters": return openFilter({ render, list: () => cur.list, setQ, setWho, phone: layout() === "phone", button: act });
+      case "filters": return openFilter({ render, list: () => cur.list, moves: () => cur.moves, setQ, setWho, phone: layout() === "phone", button: act });
       case "prev": return step(-1);
       case "next": return step(1);
       case "select": S.selMode = !S.selMode; S.picked = new Set(); S.open = false; lastPick = null; return render();
@@ -482,6 +488,13 @@ function onClick(ev) {
     if (r.closest("#tx-insp")) { // a row in the calendar's day panel: open it in the list
       S.view = "list"; S.day = S.calDay; S.sel = id; S.open = layout() !== "wide"; render(); list.reveal(id, layout() === "wide"); if (S.open) focusPanel(); return;
     }
+    const moved = r.classList.contains("tx-tr") && state.transfers.find((m) => m.id === id);
+    if (moved) {
+      // Selected too, so that a key pressed afterwards never acts on the transaction picked before
+      const was = S.sel;
+      S.sel = id; S.open = false; list.redraw([was, id]); renderInsp();
+      return openTransfer({ transfer: moved });
+    }
     if (S.selMode) {
       const rows = list.rows;
       if (ev.shiftKey && lastPick) {
@@ -533,7 +546,7 @@ function onSearchKey(ev) {
     if (ev.target.value) { setQ(""); render(); } else ev.target.blur();
   } else if (ev.key === "ArrowDown" || ev.key === "Enter") {
     if (ev.key === "Enter") { ev.preventDefault(); addRecent(S.q); if (layout() === "phone") ev.target.blur(); }
-    if (cur.list.length && S.view === "list") { ev.preventDefault(); select(S.sel || cur.list[0].id, { focus: true }); }
+    if (cur.rows.length && S.view === "list") { ev.preventDefault(); select(S.sel || cur.rows[0].id, { focus: true }); }
   }
 }
 

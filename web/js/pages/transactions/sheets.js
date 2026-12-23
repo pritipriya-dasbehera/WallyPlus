@@ -95,7 +95,9 @@ function amounts() {
 function filterBody(phone) {
   const cats = state.categories.filter((c) => !isIncomeCat(c)).concat(state.categories.filter(isIncomeCat));
   const am = amounts(), n = fctx ? fctx.list().length : 0;
-  return seg("tx-ftype", [["all", t("All")], ["expense", t("Expenses")], ["income", t("Income")]], S.type, t("Type"), "tx-fseg") +
+  const types = [["all", t("All")], ["expense", t("Expenses")], ["income", t("Income")]].concat(A.enabled() ? [["transfer", t("Transfers")]] : []);
+  const said = S.type === "transfer" ? tn(fctx.moves(), "{n} transfer", "{n} transfers") : tn(n, "{n} transaction", "{n} transactions");
+  return seg("tx-ftype", types, S.type, t("Type"), "tx-fseg") +
     // Whose money: their own and their share of shared costs, as the person switch shows it, on this page only
     (couple() ? '<div class="tx-flabel">' + esc(t("Who")) + "</div>" + seg("tx-fwho", [["all", esc(t("Everyone"))]].concat(state.people.map((p) => [String(p.id), esc(pname(String(p.id)))])), state.scope, t("Who"), "tx-fseg tx-fwho") : "") +
     '<div class="tx-flabel">' + esc(t("Categories")) + '</div><div class="w-chips tx-fchips">' +
@@ -108,8 +110,8 @@ function filterBody(phone) {
     '<div class="tx-flabel">' + esc(t("Amount")) + "</div>" + seg("tx-famt", am.map(([k, l]) => [k, l]), (am.find((x) => x[2]) || ["custom"])[0], t("Amount"), "tx-fseg") +
     '<div class="tx-flabel">' + esc(t("Sort by")) + "</div>" + seg("tx-fsort", [["date", t("Date")], ["amount", t("Amount")]], S.sort, t("Sort by"), "tx-fseg") +
     (couple() ? '<div class="tx-fshared"><span id="tx-fsl">' + esc(t("Shared only")) + "</span>" + sw("tx-fsw", S.shared, t("Shared only")) + "</div>" : "") +
-    (phone ? '<p class="tx-fn">' + esc(tn(n, "{n} transaction", "{n} transactions")) + "</p>"
-      : '<div class="tx-ffoot"><button type="button" class="w-link" data-f="reset">' + esc(t("Reset")) + '</button><span class="tx-fn">' + esc(tn(n, "{n} transaction", "{n} transactions")) + "</span></div>");
+    (phone ? '<p class="tx-fn">' + esc(said) + "</p>"
+      : '<div class="tx-ffoot"><button type="button" class="w-link" data-f="reset">' + esc(t("Reset")) + '</button><span class="tx-fn">' + esc(said) + "</span></div>");
 }
 /* One change from the filter: apply it, redraw the page and the filter, keep the focus where it was */
 function change(b, host, phone) {
@@ -136,7 +138,7 @@ function change(b, host, phone) {
   const again = (sel && host.querySelector(sel)) || host.querySelector('[data-f="reset"]') || host.querySelector("button");
   if (again && host.contains(again)) again.focus();
 }
-/* ctx: {render, list, setQ, setWho, phone, button} */
+/* ctx: {render, list, moves, setQ, setWho, phone, button} */
 export function openFilter(ctx) {
   if (ctx.phone) return openFilterSheet(ctx);
   const pop = document.getElementById("tx-fpop");

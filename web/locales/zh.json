@@ -1903,5 +1903,8 @@
  "This file names the account of each payment. Say which of yours each one is.": "此文件注明了每笔付款的账户。请选择各自对应你的哪个账户。",
  "To record as": "记录为",
  "Uncategorised": "未分类",
- "Fills in categories, names and notes for the rows without them. You check every row.": "为没有分类、名称和备注的行补全。每一行都由你来检查。"
+ "Fills in categories, names and notes for the rows without them. You check every row.": "为没有分类、名称和备注的行补全。每一行都由你来检查。",
+ "A file": "文件",
+ "Name on the statement": "对账单上的名称",
+ "Transfers": "转账"
 }

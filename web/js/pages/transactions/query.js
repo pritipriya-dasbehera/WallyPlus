@@ -1,6 +1,7 @@
 /* Transactions: what is shown. The view state, the search language, the range and the filter.
    Nothing here touches the page; it only works out which transactions to show. */
 import * as D from "../../details.js";
+import * as A from "../../accounts.js";
 import { state, t, F, LANG, defaultPeriod, ds, dim, ym, pad, TODAY, START, dlab, monthYear, amt, pname, person, parseAmt, f, fold } from "../../core.js";
 
 /* The view state. It lives as long as the app does; mount() resets it from the address. */
@@ -11,7 +12,7 @@ export const S = {
   custom: null,         // [from, to] in custom mode
   searchAll: true,      // a search looks in every month, until "Only this range"
   q: "",                // what is typed in the search box
-  type: "all",          // all | expense | income
+  type: "all",          // all | expense | income | transfer
   cats: new Set(),      // category names picked
   shared: false,        // Shared only
   fr: false,            // only what is shared with friends, or paid for by one
@@ -37,8 +38,16 @@ export const RANGES = ["month", "year", "all"];
 const lower = (s) => String(s || "").toLocaleLowerCase(LANG);
 
 /* The last day any range reaches: today, or a later date someone gave a transaction */
-export function lastDay() { const top = state.tx[0]; return top && top.d > TODAY ? top.d : TODAY; }
-export function firstDay() { return START < TODAY ? START : TODAY.slice(0, 8) + "01"; }
+export function lastDay() {
+  let d = TODAY;
+  for (const x of [state.tx[0] && state.tx[0].d, state.transfers[0] && state.transfers[0].date]) if (x > d) d = x;
+  return d;
+}
+export function firstDay() {
+  const old = state.transfers[state.transfers.length - 1];   // newest first, as the ledger is
+  const d = old && old.date < START ? old.date : START;
+  return d < TODAY ? d : TODAY.slice(0, 8) + "01";
+}
 const monthEnd = (y, m) => ds(y, m, dim(y, m));
 
 /* ---------- the search language ----------
@@ -181,8 +190,35 @@ export function txFiltered(R, P, ignoreDay) {
   return out;
 }
 
+/* ---------- transfers ----------
+   Listed among the transactions, never counted: they stay out of state.tx and out of every sum. An entry is {id, d, a, ca, tr}.
+   A filter that only a transaction can answer (category, tag, whose, shared, friends) leaves them out. */
+const stamp = (s) => String(s || "").replace("T", " ").slice(0, 19);
+export function txTransfers(R, P) {
+  if ((S.type !== "all" && S.type !== "transfer") || S.cats.size || S.shared || S.fr || state.scope !== "all" || P.who || P.tags.length || P.cats.length) return [];
+  const out = [], text = P.text.map(fold), mine = S.acct;
+  for (const m of state.transfers) {
+    if (m.date < R.a || m.date > R.b || (S.day && m.date !== S.day)) continue;
+    if (mine !== null && (mine === "none" ? (m.from_account || m.from_friend) && (m.to_account || m.to_friend) : m.from_account !== mine && m.to_account !== mine)) continue;
+    const a = Number(m.amount);
+    if ((P.min !== null && a < P.min) || (P.max !== null && a > P.max)) continue;
+    if (text.length) {
+      const s = A.transferSides(m), v = a.toFixed(2);
+      const h = fold([s.from, s.to, m.note, v, v.replace(".", ","), D.searchText("transfer", m.id)].join(" "));
+      if (!text.every((w) => h.includes(w))) continue;
+    }
+    out.push({ id: m.id, d: m.date, a, ca: stamp(m.created_date), tr: m });
+  }
+  return out;
+}
+/* Both newest first, as one list: by day, then by when each was added */
+export function withTransfers(list, moves) {
+  if (!moves.length) return list;
+  return list.concat(moves).sort((p, q) => (p.d < q.d ? 1 : p.d > q.d ? -1 : stamp(p.ca) < stamp(q.ca) ? 1 : stamp(p.ca) > stamp(q.ca) ? -1 : 0));
+}
+
 /* Largest first, for Sort by Amount. Equal amounts keep their order: newest first. */
-export function bySize(list) { return list.map((x, i) => [amt(x), i, x]).sort((p, q) => q[0] - p[0] || p[1] - q[1]).map((p) => p[2]); }
+export function bySize(list) { return list.map((x, i) => [x.tr ? x.a : amt(x), i, x]).sort((p, q) => q[0] - p[0] || p[1] - q[1]).map((p) => p[2]); }
 
 /* Is anything narrowing the list besides the range? */
 export function filtering() { return !!(S.q.trim() || S.cats.size || S.shared || S.fr || S.acct !== null || S.who || S.type !== "all" || S.day); }
@@ -214,7 +250,7 @@ export function fromQuery(q) {
     else S.mode = "month";
   }
   q.getAll("cat").forEach((c) => c && S.cats.add(c));
-  if (q.get("type") === "expense" || q.get("type") === "income") S.type = q.get("type");
+  if (["expense", "income", "transfer"].includes(q.get("type"))) S.type = q.get("type");
   if (q.get("shared") === "1") S.shared = true;
   if (q.get("friends") === "1") S.fr = true;
   // An account's id, or none for entries without one (an id that is not known shows nothing: the filter says so)

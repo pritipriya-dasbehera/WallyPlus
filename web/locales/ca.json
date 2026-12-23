@@ -2118,5 +2118,8 @@
  "This file names the account of each payment. Say which of yours each one is.": "Aquest fitxer indica el compte de cada pagament. Digues quin dels teus és cadascun.",
  "To record as": "Es registra com a",
  "Uncategorised": "Sense categoria",
- "Fills in categories, names and notes for the rows without them. You check every row.": "Omple categories, noms i notes de les files que no en tenen. Tu revises cada fila."
+ "Fills in categories, names and notes for the rows without them. You check every row.": "Omple categories, noms i notes de les files que no en tenen. Tu revises cada fila.",
+ "A file": "Un fitxer",
+ "Name on the statement": "Nom a l’extracte",
+ "Transfers": "Transferències"
 }

@@ -4,6 +4,7 @@
 import { state, t, esc, f, amt, av, pname, tile, icon, dlab, dlabL, monthYear, couple, LANG, TODAY } from "../../core.js";
 import { hasFiles } from "../../details.js";
 import * as FR from "../../friends.js";
+import * as A from "../../accounts.js";
 
 /* Whose it is: with one person in the household, nothing is shared, so it is theirs */
 export function owner(x) { return x.p === null && !couple() && state.people[0] ? String(state.people[0].id) : x.p; }
@@ -17,8 +18,19 @@ function rowDate(d) {
 }
 
 /* One transaction row. opts: {sel, check (true/false/null), date, tab: false leaves it out of the Tab order} */
+/* A transfer: its sides and the note. The amount is neutral, without + or −: it is neither spending nor income. */
+function transferRow(x, opts) {
+  const s = A.transferSides(x.tr);
+  return '<button type="button" class="w-row tx-tr' + (opts.sel ? " sel" : "") + '" data-id="' + esc(x.id) + '"' + (opts.sel ? ' aria-current="true"' : "") + (opts.tab === false ? ' tabindex="-1"' : "") + ">" +
+    '<span class="w-ico ac-ico">' + icon("swap") + '</span><div class="tx-rm"><h6><span class="tx-nm" title="' + esc(t("{from} → {to}", { from: s.from, to: s.to })) + '">' + esc(t("{from} → {to}", { from: s.from, to: s.to })) + "</span>" +
+      (hasFiles("transfer", x.id) ? '<span class="tx-clip" role="img" aria-label="' + esc(t("Has bills or photos")) + '">' + icon("l-paperclip") + "</span>" : "") + "</h6><p>" +
+      (opts.date ? '<span class="tx-cd">' + esc(rowDate(x.d)) + "</span>" : "") + (x.tr.note ? '<span class="tx-trn">' + esc(x.tr.note) + "</span>" : "") + "</p></div>" +
+    '<span class="amt">' + f(x.a) + "</span></button>";
+}
+
 export function txRow(x, opts) {
   opts = opts || {};
+  if (x.tr) return transferRow(x, opts);
   const inc = x.type === "income", v = amt(x), part = x.p === null && state.scope !== "all" && Math.abs(v - x.a) > 0.004;
   const check = opts.check === true || opts.check === false;
   const name = x.n || x.c;
@@ -45,6 +57,7 @@ export function buildItems(list, byMonth, flat) {
   // Totals of what is listed, for each person's share as the rows show it
   const items = [], spentMonth = {}, days = {};
   for (const x of list) {
+    if (x.tr) continue;   // a transfer is in no total
     const v = amt(x), day = days[x.d] || (days[x.d] = { inn: 0, out: 0, nIn: 0, nOut: 0 });
     if (x.type !== "expense") { day.inn += v; if (v) day.nIn++; continue; }
     day.out += v;
@@ -57,7 +70,7 @@ export function buildItems(list, byMonth, flat) {
       const k = x.d.slice(0, 7);
       if (byMonth && k !== curM) { curM = k; items.push({ k: "m", key: k, spent: spentMonth[k] || 0 }); }
       curD = x.d;
-      items.push({ k: "d", d: x.d, ...days[x.d] });
+      items.push({ k: "d", d: x.d, inn: 0, out: 0, nIn: 0, nOut: 0, ...days[x.d] });
     }
     items.push({ k: "r", x });
   }

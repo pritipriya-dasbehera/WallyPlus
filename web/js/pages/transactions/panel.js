@@ -61,6 +61,13 @@ function audit(x) {
   if (x.rec) s = x.cb !== null ? t("Added by {name} on {date}, from the rule", { name: pname(x.cb), date: on }) : t("Added on {date}, from the rule", { date: on });
   return s;
 }
+/* The statement an entry came from, by its source and the day in the file, with the file's name under them. Without one
+   (an older CSV import, or a statement since removed from the list) it is just "A file". */
+function importedFrom(src) {
+  const st = state.statements[src.statement];
+  return '<span class="tx-src">' + esc((st && st.source) || t("A file")) + (src.date ? '<span class="tx-mut"> · ' + esc(dlab(src.date)) + "</span>" : "") +
+    (st && st.file ? '<small class="tx-mut tx-file">' + esc(st.file) + "</small>" : "") + "</span>";
+}
 const muted = (s) => '<button type="button" class="tx-add" data-act="edit">' + esc(s) + "</button>";
 
 /* ---------- one transaction ----------
@@ -85,7 +92,9 @@ export function txPanel(x, phone) {
     ...friendRows(x),
     tags && [t("Tags"), tags],
     repText && [t("Repeats"), "<span>" + esc(repText) + "</span>", true],
-    x.src && [t("Imported from"), '<span class="tx-src">' + esc(x.src.name || "") + (x.src.date ? '<span class="tx-mut"> · ' + esc(dlab(x.src.date)) + "</span>" : "") + "</span>"],
+    x.src && [t("Imported from"), importedFrom(x.src)],
+    // Kept only when the payee was renamed since
+    x.src && x.src.name && x.src.name !== x.n && [t("Name on the statement"), "<span>" + esc(x.src.name) + "</span>"],
   ].filter(Boolean);
   // The note is free text: its own block, left-aligned, under the facts
   const note = x.note ? '<div class="tx-pnote"><span>' + esc(t("Note")) + "</span><p>" + esc(x.note) + "</p></div>" : phone ? '<div class="w-gl"><div class="w-gr"><span class="k">' + esc(t("Note")) + '</span><span class="v tx-cv">' + muted(t("Add a note")) + "</span></div></div>" : "";

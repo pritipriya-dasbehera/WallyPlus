@@ -256,6 +256,7 @@ export const state = {
   people: [],            // [{id, name, ...}] in order
   me: null,              // person key of whoever is using this browser
   tx: [],                // the ledger, newest first
+  statements: {},        // {statement id: {source, file}}: what the entries' "Imported from" names
   rules: [],             // recurring rules
   config: {},
   currency: { symbol: "€", position: "right", selected: "EUR", currencies: [] },
@@ -384,8 +385,7 @@ export async function loadAll() {
   state.accounts = accounts || [];
   state.transfers = transfers || [];
   state.people = people;
-  state.tx = ledger.rows.map(fromRow);
-  setStart();
+  takeLedger(ledger);
   state.rules = rules.map(fromRule);
   state.config = config;
   const sel = currency.currencies.find((c) => c.name === currency.selected);
@@ -437,8 +437,7 @@ export async function reloadAll() {
   state.budgets = budgets;
   state.accounts = accounts;
   state.transfers = transfers;
-  state.tx = ledger.rows.map(fromRow);
-  setStart();
+  takeLedger(ledger);
   state.rules = rules.map(fromRule);
   state.categories = categories;
   state.icons = icons || {};
@@ -448,7 +447,9 @@ export async function reloadAll() {
   state.irules = irules;
   emit("remote", {});
 }
-export async function reloadLedger() { state.tx = (await GET("/ledger")).rows.map(fromRow); setStart(); }
+export async function reloadLedger() { takeLedger(await GET("/ledger")); }
+/* An encrypted household's own ledger names no statements */
+function takeLedger(ledger) { state.tx = ledger.rows.map(fromRow); state.statements = ledger.statements || {}; setStart(); }
 export async function savePrefs(changes) {
   Object.assign(state.prefs, changes);
   if (state.me) { try { await PUT("/me/prefs", changes); } catch (e) { /* kept in this browser */ } }

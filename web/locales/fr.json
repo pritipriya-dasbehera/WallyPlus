@@ -2118,5 +2118,8 @@
  "This file names the account of each payment. Say which of yours each one is.": "Ce fichier indique le compte de chaque paiement. Dites lequel des vôtres correspond à chacun.",
  "To record as": "À enregistrer comme",
  "Uncategorised": "Sans catégorie",
- "Fills in categories, names and notes for the rows without them. You check every row.": "Remplit les catégories, noms et notes des lignes qui n’en ont pas. Vous vérifiez chaque ligne."
+ "Fills in categories, names and notes for the rows without them. You check every row.": "Remplit les catégories, noms et notes des lignes qui n’en ont pas. Vous vérifiez chaque ligne.",
+ "A file": "Un fichier",
+ "Name on the statement": "Nom sur le relevé",
+ "Transfers": "Virements"
 }

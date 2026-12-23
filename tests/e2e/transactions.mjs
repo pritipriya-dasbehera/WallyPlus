@@ -47,7 +47,8 @@ const checked = (p) => p.$$eval('#tx-pmenu [aria-checked="true"]', (es) => es.ma
 async function pick(p, v) { await p.click(".tx-head .s-title"); await p.click('#tx-pmenu [data-pm="' + v + '"]'); await wait(p); }
 async function more(p, act) { await p.click(".tx-more"); await p.click('#tx-more [data-act="' + act + '"]'); await wait(p); }
 const ymOf = (y, m) => y + "-" + String(m).padStart(2, "0");
-const rows = (p) => p.$$eval("#tx-list .w-row", (es) => es.map((e) => ({ id: e.dataset.id, name: e.querySelector("h6").textContent, sub: e.querySelector("p").textContent, amt: e.querySelector(".amt").textContent, pos: e.querySelector(".amt").classList.contains("pos"), shared: !!e.querySelector(".tx-who .w-av.shared") })));
+/* Transactions only: transfers are listed among them, as .tx-tr */
+const rows = (p) => p.$$eval("#tx-list .w-row:not(.tx-tr)", (es) => es.map((e) => ({ id: e.dataset.id, name: e.querySelector("h6").textContent, sub: e.querySelector("p").textContent, amt: e.querySelector(".amt").textContent, pos: e.querySelector(".amt").classList.contains("pos"), shared: !!e.querySelector(".tx-who .w-av.shared") })));
 const selId = (p) => p.$eval('#tx-list [aria-current="true"]', (e) => e.dataset.id).catch(() => null);
 const url = (p) => new URL(p.url());
 const toastText = (p) => p.$eval("#toast", (e) => (e.classList.contains("on") ? e.querySelector("#toast-t").textContent : ""));
@@ -76,6 +77,7 @@ async function demo() {
     return [...document.querySelectorAll("#tx-list .w-dayh")].map((head) => {
       let inn = 0, out = 0, nIn = 0, nOut = 0;
       for (let n = head.nextElementSibling; n && n.classList.contains("w-row"); n = n.nextElementSibling) {
+        if (n.classList.contains("tx-tr")) continue;
         const a = n.querySelector(".amt").firstChild.textContent;
         if (a.startsWith("+")) { inn += cents(a); nIn++; } else { out += cents(a); nOut++; }
       }
@@ -89,7 +91,7 @@ async function demo() {
   ok(/In .+Out /.test(await p.$eval("#tx-count", (e) => e.textContent)), "one line says what came in and went out, no chart", await p.$eval("#tx-count", (e) => e.textContent));
   ok(!(await p.$("#tx-strip,#tx-range,#tx-type,#tx-catbtn")) && !!(await p.$("#tx-step")), "‹ › beside the title; no strip, range buttons or filter chips", null);
   ok(await p.$eval('#tx-step [data-act="next"]', (e) => e.disabled), "› is off on the last month");
-  await p.click("#tx-list"); await p.keyboard.press("ArrowRight"); await wait(p);
+  await p.focus("#tx-list"); await p.keyboard.press("ArrowRight"); await wait(p);
   ok((await title(p)) === T(tm, ty), "→ does not go past this month");
   ok((await checked(p)).join() === "this", "This month is ticked in the period menu", await checked(p));
   await p.click('#tx-step [data-act="prev"]'); await wait(p);
@@ -103,11 +105,11 @@ async function demo() {
   const rs = await rows(p);
   const prevMonthAll = await core(p, (c, k) => c.state.tx.filter((x) => x.d.slice(0, 7) === k).length, py + "-" + String(pm).padStart(2, "0"));
   ok(rs.length === prevMonthAll && rs.length > 0, "every transaction of the month is listed", [rs.length, prevMonthAll]);
-  await p.click("#tx-list"); await p.keyboard.press("ArrowRight"); await wait(p);
+  await p.focus("#tx-list"); await p.keyboard.press("ArrowRight"); await wait(p);
   ok((await title(p)) === T(tm, ty), "→ back to this one");
   const first = await core(p, (c) => c.START);
   await go(p, "/transactions?month=" + first.slice(0, 7));
-  await p.click("#tx-list"); await p.keyboard.press("ArrowLeft"); await wait(p);
+  await p.focus("#tx-list"); await p.keyboard.press("ArrowLeft"); await wait(p);
   ok(url(p).searchParams.get("month") === first.slice(0, 7), "← stops at the first month");
 
   section("The period menu and keys 1 to 3");
@@ -121,7 +123,7 @@ async function demo() {
     ok((await title(p)).startsWith(label), k + " title", await title(p));
     ok((await checked(p)).join() === k, k + " ticked");
     if (k === "year" || k === "all") ok(url(p).searchParams.get("mode") === k, k + " in the address", p.url());
-    await p.click("#tx-list"); await p.keyboard.press(key); await wait(p);
+    await p.focus("#tx-list"); await p.keyboard.press(key); await wait(p);
     ok((await checked(p)).join() === k, "key " + key + " picks " + k);
   }
   await pick(p, "all");
@@ -206,7 +208,7 @@ async function demo() {
   await typeSearch(p, "mercadona >50");
   await p.click('#tx-sbox [data-act="qx"]'); await wait(p);
   ok((await p.inputValue("#tx-q")) === "" && (await title(p)) === T(tm, ty) && (await p.$eval("#tx-scope", (e) => e.hidden)), "× clears the search and the scope bar");
-  await p.click("#tx-list"); await wait(p);
+  await p.focus("#tx-list"); await wait(p);
 
   section("Filter: type, categories, Shared only");
   await go(p, "/transactions?mode=year");
@@ -416,14 +418,14 @@ async function demo() {
   await go(p, "/transactions");
   ok(!(await p.$('[data-act="save-view"],#tx-views,[data-view-x],[data-viewx]')), "no saved views anywhere");
   await p.click("#tx-q"); await p.keyboard.type("#coffee >5"); await p.keyboard.press("Enter"); await wait(p);
-  await p.click("#tx-list"); await wait(p);
+  await p.focus("#tx-list"); await wait(p);
   await p.click('#tx-sbox [data-act="qx"]').catch(() => {}); await wait(p);
   await p.click("#tx-q"); await wait(p, 200);
   ok(await p.$eval("#tx-recent", (e) => !e.hidden && e.textContent.includes("#coffee >5") && e.textContent.includes("Try")), "focusing the empty box shows recent searches and hints");
   await p.click('#tx-recent [data-rq="#coffee >5"]'); await wait(p);
   ok((await p.inputValue("#tx-q")) === "#coffee >5" && (await p.$eval("#tx-recent", (e) => e.hidden)), "a recent search applies", await p.inputValue("#tx-q"));
   await typeSearch(p, "");
-  await p.click("#tx-list"); await p.click("#tx-q"); await wait(p, 200);
+  await p.focus("#tx-list"); await p.click("#tx-q"); await wait(p, 200);
   await p.click('#tx-recent [data-rins="#"]'); await wait(p);
   ok((await p.inputValue("#tx-q")) === "#" && (await p.evaluate(() => document.activeElement.id)) === "tx-q", "a hint starts the search for you");
   await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
@@ -447,9 +449,33 @@ async function demo() {
   ok(vis, "and scrolls to it");
   await go(p, "/transactions?focus=search");
   ok(await p.evaluate(() => document.activeElement.id === "tx-q"), "focus=search");
-  await p.click("#tx-list"); await p.keyboard.press("/"); await wait(p);
+  await p.focus("#tx-list"); await p.keyboard.press("/"); await wait(p);
   ok(await p.evaluate(() => document.activeElement.id === "tx-q"), "/ on the page focuses the search");
   await p.keyboard.press("Escape");
+
+  section("Transfers: listed, never counted");
+  await go(p, "/transactions");
+  const counted = await p.$eval("#tx-count", (e) => e.textContent);
+  const [from, to] = (await api("GET", "/accounts")).filter((a) => !a.archived);
+  const moved = await api("POST", "/transfers", { date: TODAY, amount: "123.45", from_account: from.id, to_account: to.id, note: "e2e move" });
+  await go(p, "/transactions");
+  const tr = '#tx-list [data-id="' + moved.id + '"]';
+  const text = await p.$eval(tr, (e) => e.textContent);
+  ok(text.includes(from.name) && text.includes(to.name) && text.includes("→") && text.includes("e2e move") && !/[+−]/.test(await p.$eval(tr + " .amt", (e) => e.textContent)), "a transfer shows its sides, note and an unsigned amount", text);
+  ok((await p.$eval("#tx-count", (e) => e.textContent)) === counted, "count, In and Out are as before");
+  await p.click(tr); await wait(p, 300);
+  ok(await p.$eval("#dlg", (e) => !e.hidden && !!e.querySelector("#tr-del")), "a click opens the transfer sheet");
+  await p.keyboard.press("Escape"); await wait(p, 300);
+  await p.focus(tr); await p.keyboard.press("Delete"); await p.keyboard.press("d"); await wait(p, 400);
+  ok((await p.$eval("#tx-count", (e) => e.textContent)) === counted && !(await p.evaluate(() => (window.__adds || []).length)), "Delete and D leave the transactions alone");
+  await go(p, "/transactions?type=transfer");
+  ok((await rows(p)).length === 0 && !!(await p.$(tr)), "Type: Transfers");
+  await go(p, "/transactions?type=expense");
+  ok(!(await p.$(tr)), "Type: Expenses leaves transfers out");
+  await go(p, "/transactions");
+  await more(p, "select");
+  ok(!(await p.$(tr)), "Select mode leaves transfers out");
+  await api("DELETE", "/transfers/" + moved.id);
 
   section("Empty states");
   await go(p, "/transactions");
@@ -468,7 +494,7 @@ async function demo() {
   p = await newPage({ w: 1100, h: 800 });
   await go(p, "/transactions");
   ok(!(await p.$eval("#tx-body", (e) => e.classList.contains("open"))), "closed at first");
-  await p.click("#tx-list .w-row >> nth=2"); await wait(p, 400);
+  await p.click("#tx-list .w-row:not(.tx-tr) >> nth=2"); await wait(p, 400);
   ok(await p.$eval("#tx-body", (e) => e.classList.contains("open")), "a click opens it");
   const box = await p.$eval("#tx-insp", (e) => { const r = e.getBoundingClientRect(); return [r.right, innerWidth, getComputedStyle(e).position]; });
   ok(box[2] === "fixed" && Math.abs(box[0] - box[1]) < 2, "over the list, at the edge", box);

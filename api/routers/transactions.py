@@ -9,7 +9,8 @@ from datetime import date
 from dateutil.relativedelta import relativedelta
 
 from ..database import get_session
-from ..models.transactions import Transaction, TransactionCreate, TransactionUpdate, TransactionPublic, TransactionRestore, BulkAction
+from ..models.statements import Statement
+from ..models.transactions import Transaction, TransactionCreate, TransactionUpdate, TransactionPublic, TransactionDetail, TransactionRestore, BulkAction
 from ..models.people import Person
 from ..models.money import ImportRule
 from ..models.accounts import Account
@@ -66,17 +67,25 @@ def read_transactions(
 def _json(value):
     return json.loads(value) if isinstance(value, str) else value
 
+def statement_labels(db: Session, actor: Actor) -> dict[str, dict]:
+    """What "Imported from" says about each statement, by the id an entry's `source` keeps: one query for all of them.
+    Sent beside the entries and never stored in them. Statements are not reachable by API keys."""
+    if actor.via == "key":
+        return {}
+    return {i: {"source": (info or {}).get("source") or "", "file": name} for i, info, name in db.exec(select(Statement.id, Statement.info, Statement.filename)).all()}
+
 LEDGER_COLUMNS = ["id", "date", "name", "category", "cents", "type", "created", "person_id", "created_by", "shares", "paid_by", "tags", "recurring_id", "note", "group_id", "import_ref", "source", "account_id", "friend_shares", "paid_by_friend"]
 
 @router.get("/ledger")
 def read_ledger(
     request: Request,
-    db: Annotated[Session, Depends(get_session)]
+    db: Annotated[Session, Depends(get_session)],
+    actor: Actor = Depends(check_login),
 ):
     """Every transaction, compact, for the web app, which works out every figure in the browser.
 
     One row per transaction in the order of `columns`, without its trailing empty values;
-    amounts in cents, type "e" or "i".
+    amounts in cents, type "e" or "i". `statements` names the statements that entries came from.
     Read with plain SQL and written straight to JSON: this is the one big read, and it has
     to be quick on a Raspberry Pi with tens of thousands of transactions.
     """
@@ -97,7 +106,7 @@ def read_ledger(
         while row[-1] is None:
             row.pop()
         out.append(row)
-    body = json.dumps({"columns": LEDGER_COLUMNS, "rows": out}, ensure_ascii=False, separators=(",", ":"))
+    body = json.dumps({"columns": LEDGER_COLUMNS, "rows": out, "statements": statement_labels(db, actor)}, ensure_ascii=False, separators=(",", ":"))
     # Its tag is a hash of the body itself, so it can never be stale: any change to any transaction is a
     # new tag. A browser that already has this exact ledger gets 304 and no body. nginx makes the tag weak
     # (W/"...") when it compresses, so both forms match.
@@ -107,13 +116,17 @@ def read_ledger(
         return Response(status_code=304, headers={"ETag": tag})
     return Response(content=body, media_type="application/json", headers={"ETag": tag})
 
-@router.get("/transactions/id/{transaction_id}", response_model=list[TransactionPublic])
+@router.get("/transactions/id/{transaction_id}", response_model=list[TransactionDetail])
 def get_transaction_by_id(
     transaction_id: UUID,
-    db: Annotated[Session, Depends(get_session)]
+    db: Annotated[Session, Depends(get_session)],
+    actor: Actor = Depends(check_login),
 ):
     transaction = db.get(Transaction, transaction_id)
-    return [transaction] if transaction else []
+    if not transaction:
+        return []
+    came = (transaction.source or {}).get("statement")
+    return [TransactionDetail(**transaction.model_dump(), imported_from=statement_labels(db, actor).get(came) if came else None)]
 
 @router.get("/transactions/names/search")
 def search_transaction_names(

@@ -2442,5 +2442,8 @@
  "This file names the account of each payment. Say which of yours each one is.": "يذكر هذا الملف حساب كل دفعة. حدّد أيّ حساب من حساباتك يقابل كل واحد.",
  "To record as": "يُسجَّل كـ",
  "Uncategorised": "غير مصنف",
- "Fills in categories, names and notes for the rows without them. You check every row.": "يملأ الفئات والأسماء والملاحظات للصفوف التي تفتقر إليها. وأنت تراجع كل صف."
+ "Fills in categories, names and notes for the rows without them. You check every row.": "يملأ الفئات والأسماء والملاحظات للصفوف التي تفتقر إليها. وأنت تراجع كل صف.",
+ "A file": "ملف",
+ "Name on the statement": "الاسم في الكشف",
+ "Transfers": "التحويلات"
 }

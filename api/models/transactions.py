@@ -102,6 +102,10 @@ class TransactionPublic(SQLModel):
     source: dict | None
     group_id: str | None
 
+class TransactionDetail(TransactionPublic):
+    # The statement it came from, as {source, file}: worked out when sent, never stored
+    imported_from: dict | None = None
+
 class BulkAction(SQLModel):
     ids: list[UUID]
     action: Literal["delete", "update"]

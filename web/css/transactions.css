@@ -133,7 +133,7 @@
 .w-bulk .w-btn svg.i{width:14px;height:14px}
 
 /* ---------- the side panel: Edit at the top right, the actions as rows at the bottom ---------- */
-.tx-insp{max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;align-content:start;padding:20px;gap:8px}
+.tx-insp{max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;align-content:start;grid-auto-rows:max-content;padding:20px;gap:8px}
 .tx-ih{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:24px}
 .tx-ihr{display:flex;align-items:center;gap:6px}
 .tx-edit{font-size:var(--fs-sub);color:var(--w-accent-ink);font-weight:500;padding:2px 4px;margin:-2px -4px;border-radius:var(--r-ctl)}
@@ -166,6 +166,7 @@ a.tx-kvl:hover .val{color:var(--w-accent-ink)}
 .tx-add{color:var(--w-ink3);font-weight:400;padding:2px 0;border-radius:var(--r-ctl);text-align:start}
 .tx-add:hover{color:var(--w-accent-ink)}
 .tx-src{font-weight:500}
+.tx-src .tx-file{display:block;overflow-wrap:anywhere}
 .tx-sibs{display:grid;gap:6px}
 .tx-sibs .w-eyebrow svg.i{width:14px;height:14px}
 .tx-sib{text-align:start;width:100%;border-radius:var(--r-ctl)}
@@ -431,6 +432,7 @@ a.tx-kvl:hover .val{color:var(--w-accent-ink)}
   .tx-listp .tx-rm{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,.9fr);gap:16px;align-items:center}
   .tx-listp .tx-flat .tx-rm{grid-template-columns:minmax(0,1.4fr) 104px minmax(0,.9fr) minmax(0,1fr) minmax(0,.8fr)}
   .tx-listp .tx-rm p{display:contents}
+  .tx-listp .tx-rm p .tx-trn{grid-column:span 3}   /* a transfer's note */
   .tx-listp .tx-rm p > span{font-size:14px;color:var(--w-ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .tx-listp .tx-rm p > span + span::before{content:none}
   .tx-listp .tx-rm p .tx-rtags:empty{display:block}

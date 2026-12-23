@@ -1903,5 +1903,8 @@
  "This file names the account of each payment. Say which of yours each one is.": "이 파일에는 각 결제의 계정이 적혀 있습니다. 각각이 내 계정 중 무엇인지 알려 주세요.",
  "To record as": "기록 유형",
  "Uncategorised": "미분류",
- "Fills in categories, names and notes for the rows without them. You check every row.": "카테고리, 이름, 메모가 없는 행을 채웁니다. 모든 행은 직접 확인합니다."
+ "Fills in categories, names and notes for the rows without them. You check every row.": "카테고리, 이름, 메모가 없는 행을 채웁니다. 모든 행은 직접 확인합니다.",
+ "A file": "파일",
+ "Name on the statement": "명세서의 이름",
+ "Transfers": "이체"
 }
