@@ -1,5 +1,6 @@
 """Plugin discovery, choice, contained failures, and the rule that plugins stay independent."""
 import ast
+import importlib
 import logging
 import sys
 import textwrap
@@ -32,6 +33,7 @@ def plugins(tmp_path):
         d.mkdir()
         (d / "__init__.py").write_text(source)
         created.append(folder)
+        importlib.invalidate_caches()   # else a folder made just after the last one may not be seen
         registry.discover(refresh=True)
 
     yield add
