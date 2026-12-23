@@ -1011,3 +1011,178 @@ def test_a_bank_top_up_with_one_wallet_is_still_suggested_as_a_move(client, text
     row = _bank(client, text)["rows_list"][0]
     assert (row["name"], row["type"], row["other_account"]) == ("UPI Lite", "transfer", wallet["id"])
     assert row["action"] == "" and "confirm" in row["attention"]
+
+
+# ---------- a transfer another statement already covers ----------
+def _line(day, text, balance, debit="500.00", credit=""):
+    return (f"{day:02d}/04/2025", text, debit, credit, balance)
+
+
+def _as_transfer(client, st, other):
+    for r in st["rows_list"]:
+        assert client.put(f"/statements/{st['id']}/rows/{r['id']}", json={"type": "transfer", "other_account": other}).status_code == 200
+
+
+def _commit(client, st):
+    r = client.post(f"/statements/{st['id']}/commit")
+    assert r.status_code == 200, r.text
+
+
+def _transfers(client, expected):
+    assert len(client.get("/transfers").json()) == expected
+
+
+def _covered(client, text="TO OWN CARD", other_kind="card"):
+    """A bank account whose statement has made one transfer."""
+    a, b = account(client, "Bank"), account(client, "Plastic", kind=other_kind)
+    first = up(client, csv([_line(10, text, "9,000.00")]), account_id=a["id"]).json()
+    _as_transfer(client, first, b["id"])
+    _commit(client, first)
+    return a, b, first
+
+
+def test_a_covered_transfer_with_the_same_reference_is_matched_and_adds_nothing(client):
+    a, b, first = _covered(client, "UPI/DR/412345678901/OWN CARD/x@ybl")
+    st = up(client, csv([_line(10, "UPI/412345678901/SENT TO CARD", "8,000.00")]), account_id=a["id"]).json()
+    row = st["rows_list"][0]
+    assert (row["status"], row["action"], row["type"], row["match_kind"]) == ("matched", "match", "transfer", "transfer")
+    # the other account's statement still matches its own side, as before
+    other = up(client, csv([_line(10, "UPI/412345678901/RECEIVED", "700.00", "", "500.00")]), account_id=b["id"]).json()
+    assert other["rows_list"][0]["status"] == "matched"
+    _commit(client, st)
+    _transfers(client, 1)
+    assert ledger_count(client) == 0
+    assert client.post(f"/statements/{st['id']}/undo").status_code == 200
+    _transfers(client, 1)
+    assert client.get(f"/statements/{first['id']}").json()["status"] == "done"
+    assert client.post(f"/statements/{first['id']}/undo").status_code == 200
+    _transfers(client, 0)
+
+
+@pytest.mark.parametrize("choice,made", [("match", 0), ("add", 1), ("skip", 0)])
+@pytest.mark.parametrize("undo_first", [False, True])
+def test_a_covered_transfer_without_a_reference_is_asked_about(client, choice, made, undo_first):
+    a, b, first = _covered(client)
+    st = up(client, csv([_line(11, "CARD BILL PAID", "8,000.00")]), account_id=a["id"]).json()
+    row = st["rows_list"][0]
+    assert (row["status"], row["action"], row["type"], row["other_account"]) == ("possible", "", "transfer", b["id"])
+    assert row["reason"] == "Already added from another source: a transfer with the same amount, within 3 days." and row["attention"] == ["possible"]
+    assert client.post(f"/statements/{st['id']}/commit").status_code == 409
+    assert client.put(f"/statements/{st['id']}/rows/{row['id']}", json={"action": choice}).json()["row"]["attention"] == []
+    _commit(client, st)
+    _transfers(client, 1 + made)
+    assert ledger_count(client) == 0
+    # undoing one statement leaves what the other one made
+    one, two = (first, st) if undo_first else (st, first)
+    assert client.post(f"/statements/{one['id']}/undo").status_code == 200
+    _transfers(client, made if undo_first else 1)
+    assert client.post(f"/statements/{two['id']}/undo").status_code == 200
+    _transfers(client, 0)
+
+
+def test_two_transfers_of_the_same_amount_a_day_apart_are_both_asked_about(client):
+    a, b, _ = _covered(client)
+    st = up(client, csv([_line(10, "CARD BILL", "8,000.00"), _line(11, "CARD BILL AGAIN", "7,500.00")]), account_id=a["id"]).json()
+    assert [r["status"] for r in st["rows_list"]] == ["possible", "possible"]
+    # "Not the same" for one reserves nothing: the other is still asked about after it is worked out again
+    one, two = st["rows_list"]
+    client.put(f"/statements/{st['id']}/rows/{one['id']}", json={"action": "add"})
+    assert client.put(f"/statements/{st['id']}/rows/{two['id']}", json={"name": "Again"}).json()["row"]["status"] == "possible"
+
+
+def test_a_rematch_clears_what_a_possible_transfer_filled_in(client):
+    a, b, _ = _covered(client)
+    spare = account(client, "Spare")
+    st = up(client, csv([_line(11, "PAYMENT", "8,000.00")]), account_id=a["id"]).json()
+    moved = client.put(f"/statements/{st['id']}", json={"account_id": spare["id"]}).json()["rows_list"][0]
+    assert (moved["status"], moved["type"], moved["other_account"]) == ("new", "expense", None) and "other" not in moved["filled"]
+    again = client.put(f"/statements/{st['id']}", json={"account_id": a["id"]}).json()["rows_list"][0]
+    assert (again["status"], again["type"], again["other_account"]) == ("possible", "transfer", b["id"])
+
+
+def test_a_row_the_user_made_a_transfer_is_checked_too(client):
+    a, b = account(client, "Bank"), account(client, "Plastic", kind="card")
+    st = up(client, csv([_line(11, "PAYMENT", "8,000.00")]), account_id=a["id"]).json()
+    _as_transfer(client, st, b["id"])
+    first = up(client, csv([_line(10, "TO OWN CARD", "9,000.00")]), account_id=a["id"]).json()
+    _as_transfer(client, first, b["id"])
+    _commit(client, first)
+    row = client.put(f"/statements/{st['id']}/rows/{st['rows_list'][0]['id']}", json={"name": "Card"}).json()["row"]
+    assert (row["status"], row["match_kind"], row["other_account"], row["filled"]["type"]) == ("possible", "transfer", b["id"], "user")
+
+
+# ---------- what "Imported from" names ----------
+def test_an_imported_entry_names_its_statement_and_stores_nothing_new(client):
+    from sqlalchemy import event
+    a = account(client, "Bank")
+    st = up(client, csv(), account_id=a["id"]).json()
+    client.post(f"/statements/{st['id']}/rows/bulk", json={"ids": [r["id"] for r in st["rows_list"]], "changes": {"category": "Food"}})
+    _commit(client, st)
+    hand = expense(client, name="By hand")
+    tx = next(x for x in client.get("/transactions").json() if x["name"] == "Swiggy")
+    stored = tx["source"]
+    assert sorted(stored) == ["date", "name", "statement"]
+
+    seen = []
+    note = lambda conn, cursor, sql, *a: seen.append(sql) if "from statement" in " ".join(sql.lower().split()) else None
+    event.listen(database.engine, "before_cursor_execute", note)
+    try:
+        ledger = client.get("/ledger").json()
+    finally:
+        event.remove(database.engine, "before_cursor_execute", note)
+    assert len(seen) == 1 and len(ledger["rows"]) == 5   # one query, however many rows
+    assert ledger["statements"][st["id"]] == {"source": st["info"]["source"], "file": "stmt.csv"} and st["info"]["source"]
+    one = client.get(f"/transactions/id/{tx['id']}").json()[0]
+    assert one["imported_from"] == ledger["statements"][st["id"]] and one["source"] == stored
+    assert client.get(f"/transactions/id/{hand['id']}").json()[0]["imported_from"] is None
+
+    # an edit that echoes the whole entry, label included, stores none of it
+    edited = client.put(f"/transactions/{tx['id']}", json={**one, "name": "Dinner"}).json()
+    assert edited["source"] == stored and "imported_from" not in edited
+    assert client.get(f"/transactions/id/{tx['id']}").json()[0]["imported_from"] == one["imported_from"]
+    client.put(f"/transactions/{tx['id']}", json={"name": "Swiggy"})
+    assert client.post(f"/statements/{st['id']}/undo").status_code == 200
+
+    # removed from the list: the entries stay, and there is no statement to name
+    _commit(client, client.get(f"/statements/{st['id']}").json())
+    assert client.delete(f"/statements/{st['id']}").status_code == 200
+    assert client.get("/ledger").json()["statements"] == {}
+
+
+# ---------- matched again before adding ----------
+@pytest.mark.parametrize("reference,status", [("412345678901", "matched"), ("", "possible")])
+def test_rows_are_matched_again_before_adding(client, reference, status):
+    a, b = account(client, "Bank"), account(client, "Plastic", kind="card")
+    text = lambda words: f"UPI/DR/{reference}/{words}/x@ybl" if reference else words
+    later = up(client, csv([_line(11, text("SENT TO CARD"), "8,000.00")]), account_id=a["id"]).json()
+    row = later["rows_list"][0]
+    assert (row["status"], row["action"]) == ("new", "add")
+    assert client.put(f"/statements/{later['id']}/rows/{row['id']}", json={"note": "mine"}).status_code == 200
+    first = up(client, csv([_line(10, text("TO OWN CARD"), "9,000.00")]), account_id=a["id"]).json()
+    _as_transfer(client, first, b["id"])
+    _commit(client, first)   # nothing changed for it: one press
+    r = client.post(f"/statements/{later['id']}/commit")
+    assert r.status_code == 409 and r.json()["detail"]["rows"] == [row["id"]] and r.json()["detail"]["message"]
+    seen = client.get(f"/statements/{later['id']}").json()["rows_list"][0]
+    assert (seen["status"], seen["match_kind"], seen["note"], seen["filled"]["note"]) == (status, "transfer", "mine", "user")
+    _transfers(client, 1)
+    assert ledger_count(client) == 0
+    if status == "possible":
+        client.put(f"/statements/{later['id']}/rows/{row['id']}", json={"action": "match"})
+    _commit(client, later)
+    _transfers(client, 1)
+    assert ledger_count(client) == 0
+
+
+def test_two_covered_transfers_of_one_amount_are_offered_one_each(client):
+    a, b = account(client, "Bank"), account(client, "Plastic", kind="card")
+    first = up(client, csv([_line(10, "CARD ONE", "9,000.00"), _line(10, "CARD TWO", "8,500.00")]), account_id=a["id"]).json()
+    _as_transfer(client, first, b["id"])
+    _commit(client, first)
+    st = up(client, csv([_line(10, "PAID ONE", "7,000.00"), _line(10, "PAID TWO", "6,500.00")]), account_id=a["id"]).json()
+    assert [r["status"] for r in st["rows_list"]] == ["possible", "possible"]
+    assert len({r["match_id"] for r in st["rows_list"]}) == 2
+    for r in st["rows_list"]:
+        client.put(f"/statements/{st['id']}/rows/{r['id']}", json={"action": "match"})
+    _commit(client, st)
+    _transfers(client, 2)

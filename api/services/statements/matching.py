@@ -212,14 +212,17 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
     past = past_choices(db, shim)
     taken_tx: set[str] = set()
     taken_side: set[tuple[str, str]] = set()
+    offered: set[tuple[str, str]] = set()   # already asked about for a row: another transfer is preferred for the next
     acct = {a.id: a for a in accounts}
     for r in todo:
         # Rows that are not being worked out again keep what they matched, so no entry is matched twice
         if r.filled.get("action") == "user" or (only is not None and r.id not in only):
             if r.match_kind == "transaction":
                 taken_tx.add(r.match_id)
-            elif r.match_kind == "transfer":
+            elif r.match_kind == "transfer" and (r.status != "possible" or r.action == "match"):   # "Not the same" reserves nothing
                 taken_side.add((r.match_id, "from" if r.direction == "out" else "to"))
+            elif r.match_kind == "transfer" and not r.action:
+                offered.add((r.match_id, "from" if r.direction == "out" else "to"))
     # Two passes: sure matches first, so a "possible" guess never takes an entry a later row matches for certain
     later = []
     for r in todo:
@@ -249,16 +252,16 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
                 and sum(a.kind == "wallet" and not a.archived and a.id != r.account_id for a in accounts) != 1:
             _as_lite_topup(r, _LITE_BANK_SKIP)
             continue
-        hit = _find(r, cents, side, r.account_id, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db)
+        hit = _find(r, cents, side, r.account_id, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, offered, db)
         if hit and hit[2] == "matched":
-            _take(r, hit, side, taken_tx, taken_side)
+            _take(r, hit, side, taken_tx, taken_side, offered)
         else:
             later.append(r)
     for r in later:
         cents, side = to_cents(r.amount), "from" if r.direction == "out" else "to"
-        hit = _find(r, cents, side, r.account_id, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db)
+        hit = _find(r, cents, side, r.account_id, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, offered, db)
         if hit:
-            _take(r, hit, side, taken_tx, taken_side)
+            _take(r, hit, side, taken_tx, taken_side, offered)
             continue
         _fill(r, rules, past, acct, accounts, friends, db)
 
@@ -315,17 +318,20 @@ def _restore_payee(r) -> None:
         _drop_suggested_transfer(r)   # suggested because of that name; a new one is worked out if it still fits
 
 
-def _take(r, hit, side, taken_tx, taken_side) -> None:
+def _take(r, hit, side, taken_tx, taken_side, offered) -> None:
     kind, target, status, why = hit
     r.status, r.match_kind, r.match_id, r.reason = status, kind, target.id.hex if kind == "transaction" else target.id, why
     if status != "matched":
         if kind == "transaction" and r.type != "transfer":
             copy_from_entry(r, target)
+        elif kind == "transfer":
+            copy_from_transfer(r, target, side)
+            offered.add((target.id, side))
         return   # a guess reserves nothing
     r.action = "match"
     if kind == "transfer":
-        r.type = "transfer"
-        r.filled = {**r.filled, "type": "file"}
+        if r.filled.get("type") != "user":
+            r.type, r.filled = "transfer", {**r.filled, "type": "file"}
         taken_side.add((r.match_id, side))
     else:
         taken_tx.add(r.match_id)
@@ -343,6 +349,22 @@ def copy_from_entry(r, cand) -> None:
     r.filled = f
 
 
+def copy_from_transfer(r, m, side) -> None:
+    """Show a row that may be this transfer as one, with the other side it has. Never over the person's own choice."""
+    f = dict(r.filled)
+    if r.type != "transfer" and (f.get("type") not in (None, "file", "suggest") or r.friend_shares):
+        return
+    if f.get("type") != "user":
+        r.type, f["type"] = "transfer", "match"
+    if f.get("other") != "user":
+        r.other_account, r.other_friend = (m.to_account, m.to_friend) if side == "from" else (m.from_account, m.from_friend)
+        f["other"] = "match"
+    if f.get("settles") == "suggest":
+        r.settles = None
+        f.pop("settles")
+    r.filled = f
+
+
 def _forget_match(r) -> None:
     """Drop what an earlier guess copied onto the row, so a rematch never leaves it behind."""
     f = dict(r.filled)
@@ -355,10 +377,15 @@ def _forget_match(r) -> None:
     if f.get("tags") == "match":
         r.tags = []
         f.pop("tags")
+    if f.get("type") == "match":
+        r.type, f["type"] = "income" if r.direction == "in" else "expense", "file"
+    if f.get("other") == "match":
+        r.other_account = r.other_friend = None
+        f.pop("other")
     r.filled = f
 
 
-def _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db):
+def _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, offered, db):
     """(kind, entry, status, reason) of the first rule that fits, or None."""
     # 2: the same UPI reference and amount
     for value in r.refs or []:
@@ -369,14 +396,15 @@ def _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_s
                     return "transaction", t, "matched", "Same UPI reference and amount."
             else:
                 m = next((m for m in moves if m.id == ref.target_id), None) or db.get(Transfer, ref.target_id)
-                if m and cents in _cents_set(m) and _side_ok(m, mine, side) and (m.id, side) not in taken_side and (m.id, side) not in covered_side:
+                if m and cents in _cents_set(m) and _side_ok(m, mine, side) and (m.id, side) not in taken_side:
+                    # Also when another statement covers this side: the reference says it is the same payment
                     return "transfer", m, "matched", "Same UPI reference and amount, and this account is on that side."
     # 3: a transfer with this account on the correct side
     for m in moves:
         if cents in _cents_set(m) and _side_ok(m, mine, side) and abs((m.date - r.date).days) <= WINDOW and (m.id, side) not in taken_side and (m.id, side) not in covered_side:
             return "transfer", m, "matched", "A transfer with the same amount, within 3 days."
     if r.type == "transfer" and r.filled.get("type") == "user":
-        return None
+        return _covered_transfer(r, cents, side, mine, moves, covered_side, taken_side, offered)
     kind = "income" if r.direction == "in" else "expense"
     same = [t for t in txs if t.id.hex not in taken_tx and t.type == kind and cents in _cents_set(t) and abs((t.date - r.date).days) <= WINDOW and _fits_account(t, mine)]
     # 4: typed by hand
@@ -390,11 +418,27 @@ def _find(r, cents, side, mine, txs, moves, by_ref, known, covered_tx, covered_s
     # Same amount within 3 days but another name and day: the user is asked, never matched by itself
     if hand:
         return "transaction", min(hand, key=lambda t: abs((t.date - r.date).days)), "possible", "Typed by hand: same amount within 3 days."
-    # 5: imported from another source
+    # 5: imported from another source, a transfer before a transaction
+    move = _covered_transfer(r, cents, side, mine, moves, covered_side, taken_side, offered)
+    if move:
+        return move
     other = next((t for t in same if (t.import_ref or t.id.hex in covered_tx) and (t.import_ref != r.import_ref)), None)
     if other:
         return "transaction", other, "possible", "Already added from another source: same amount, within 3 days."
     return None
+
+
+def _covered_transfer(r, cents, side, mine, moves, covered_side, taken_side, offered):
+    """A transfer whose side another statement already covers: only ever asked about, one not yet asked about for another
+    row first, then the nearest date. Being asked about reserves nothing."""
+    if r.direction not in ("in", "out"):
+        return None
+    near = [m for m in moves if (m.id, side) in covered_side and (m.id, side) not in taken_side and cents in _cents_set(m)
+            and _side_ok(m, mine, side) and abs((m.date - r.date).days) <= WINDOW]
+    if not near:
+        return None
+    return ("transfer", min(near, key=lambda m: ((m.id, side) in offered, abs((m.date - r.date).days))), "possible",
+            "Already added from another source: a transfer with the same amount, within 3 days.")
 
 
 def _uuid(value):

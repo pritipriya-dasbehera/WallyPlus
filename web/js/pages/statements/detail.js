@@ -173,7 +173,7 @@ function sideOptions(r) {
 }
 function statusText(r) {
   if (r.status === "skipped") return t("Already in Wally");
-  if (r.status === "matched") return t("Same as an existing entry");
+  if (r.status === "matched" || r.action === "match") return t("Same as an existing entry");
   if (r.action === "skip") return t("Not recorded");
   if (r.action === "add") return r.type === "transfer" ? t("Transfer") : r.type === "income" ? t("Income") : t("Expense");
   return t("Needs a decision");
@@ -233,14 +233,15 @@ function cards() {
 
 function addBar() {
   const c = S.counts, bad = c.attention + (S.unread ? S.unread.length : 0);
+  const links = rowsOf().filter((r) => r.action === "match").length;   // also a possible match the person chose to link
   let label, ok = true;
   if (bad) { ok = false; label = S.unread && S.unread.length ? t("Settle the lines that could not be read") : tn(c.attention, "Check {n} row first", "Check {n} rows first"); }
-  else if (!c.add && !c.transfers && !c.matched) { ok = false; label = t("There is nothing to add"); }
+  else if (!c.add && !c.transfers && !links) { ok = false; label = t("There is nothing to add"); }
   else {
     const parts = [];
     if (c.add) parts.push(tn(c.add, "{n} transaction", "{n} transactions"));
     if (c.transfers) parts.push(tn(c.transfers, "{n} transfer", "{n} transfers"));
-    label = parts.length ? t("Add {what}", { what: parts.join(" " + t("and") + " ") }) : t("Link {n} rows", { n: c.matched });
+    label = parts.length ? t("Add {what}", { what: parts.join(" " + t("and") + " ") }) : t("Link {n} rows", { n: links });
   }
   return '<div class="st-addbar"><span class="st-sv" id="st-global" role="status"></span><button type="button" class="w-btn primary" data-act="commit"' + (ok ? "" : " disabled") + ">" + esc(label) + "</button>" + stAI.addNote(S) + "</div>";
 }

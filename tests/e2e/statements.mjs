@@ -89,6 +89,10 @@ await pc.waitForTimeout(1500);
 ok((await api(pc, "/ledger")).j.rows.length === before + 2, "two transactions added");
 ok((await api(pc, "/statements/" + id)).j.status === "done", "the statement is done");
 ok((await api(pc, "/statements/" + id + "/commit", "POST")).s === 409, "a second add is refused");
+await pc.goto(BASE + "/transactions?mode=month&month=2025-09&q=tea", { waitUntil: "networkidle" });
+await pc.click("#tx-list .w-row");
+const panel = await pc.innerText("#tx-insp");
+ok(/Imported from/.test(panel) && /invented\.csv/.test(panel) && !/Name on the statement/.test(panel), "Imported from names the statement, not the payee", panel);
 
 // a suggested transfer is confirmed by pressing Save in the sheet without changing anything
 const accts = (await api(pc, "/accounts")).j;

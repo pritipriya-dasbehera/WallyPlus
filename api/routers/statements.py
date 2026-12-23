@@ -774,8 +774,10 @@ def _check(db: Session, st: Statement, rows: list[StatementRow]) -> dict[str, li
                     ok = False
                 seen_target.add(key)
                 if m:
-                    taken = db.exec(select(StatementRef).where(StatementRef.target_kind == "transfer", StatementRef.target_id == m.id, StatementRef.side == side)).first()
-                    if taken and taken.statement_id != st.id:
+                    taken = db.exec(select(StatementRef).where(StatementRef.target_kind == "transfer", StatementRef.target_id == m.id, StatementRef.side == side,
+                                                               StatementRef.statement_id != st.id)).first()
+                    # Another statement covers this side: only the same reference, or the person's own "Link", may join it
+                    if taken and r.status != "possible" and not _same_reference(db, m.id, r.refs):
                         ok = False
             if r.match_kind == "transaction":
                 key = (r.match_kind, r.match_id, "")
@@ -787,6 +789,12 @@ def _check(db: Session, st: Statement, rows: list[StatementRow]) -> dict[str, li
         if why:
             bad[r.id] = sorted(set(why))
     return bad
+
+
+def _same_reference(db: Session, transfer_id: str, refs: list[str] | None) -> bool:
+    norms = [entries.norm_ref(v) for v in refs or []]
+    return db.exec(select(Reference.id).where(Reference.target_kind == "transfer", Reference.target_id == transfer_id,
+                                              Reference.orphan_since.is_(None), Reference.norm.in_(norms))).first() is not None
 
 
 def _uuid_exists(db: Session, value: str) -> bool:
@@ -810,9 +818,29 @@ def _add_refs(db: Session, kind: str, target: str, refs: list[str]) -> list[str]
     return made
 
 
+def _match_again(db: Session, st: Statement) -> list[str]:
+    """Before adding: what arrived since the rows were matched (another statement added, an entry typed or deleted) is looked
+    for again. The ids of the undecided rows that are now something else; they are saved as they are now, for the person to
+    see. With none, nothing is written and the statement is added as it was shown. Rows the person decided are not touched."""
+    state = lambda x: (x["status"], x["action"], x["match_kind"], x["match_id"])
+    rows = _rows(db, st)
+    before = {r.id: r.model_dump() for r in rows}
+    _refresh(db, st, rows)
+    changed = [r.id for r in rows if state(r.model_dump()) != state(before[r.id])]
+    if not changed:
+        db.rollback()
+        return []
+    for r in rows:
+        if r.id not in changed:
+            for key, value in before[r.id].items():
+                setattr(r, key, value)
+    db.commit()
+    return changed
+
+
 @router.post("/statements/{statement_id}/commit", dependencies=[Depends(friend_service.friend_lock)])
 def commit(statement_id: str, db: Annotated[Session, Depends(get_session)], actor: Actor = Depends(check_login)):
-    """All or nothing. Everything is checked first; one problem answers 409 with the row ids and saves nothing."""
+    """All or nothing. Everything is checked first; one problem answers 409 with the row ids and adds nothing."""
     st = _get(db, statement_id)
     if st.status == "done":
         raise HTTPException(status_code=409, detail="This statement was already added.")
@@ -821,6 +849,10 @@ def commit(statement_id: str, db: Annotated[Session, Depends(get_session)], acto
     rows = _rows(db, st)
     if st.unread:
         raise HTTPException(status_code=409, detail={"message": "Some lines could not be read. Turn each into a row or dismiss it first.", "unread": len(st.unread), "rows": []})
+    changed = _match_again(db, st)
+    if changed:
+        raise HTTPException(status_code=409, detail={"message": "Wally has changed since these rows were checked. Look at them again, then add.", "rows": changed})
+    rows = _rows(db, st)
     bad = _check(db, st, rows)
     if bad:
         raise HTTPException(status_code=409, detail={"message": "Some rows can't be added yet.", "rows": list(bad), "problems": bad})
