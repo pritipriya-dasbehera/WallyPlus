@@ -28,7 +28,14 @@ UNCATEGORISED = "Uncategorised"   # what a blank category becomes when the state
 
 _CASH = re.compile(r"(?i)\b(atm|cash\s*(?:wdl|withdrawal|w/d)|nwd|cwdr?|self\s+withdrawal)\b")
 _CARD_PAYMENT = re.compile(r"(?i)\b(credit\s*card|cc\s*payment|card\s*payment|cred\s*club|billdesk\s*cc)\b")
-_LITE = re.compile(r"(?i)upi\s*lite")
+_LITE = re.compile(r"(?i)upi\s*li\s*te")   # a bank may break the word where its narration wraps: "UPILI TE"
+_LITE_TOPUP = re.compile(r"(?i)top-up to\s+upi\s*lite")
+_LITE_TOPUP_SKIP = "A UPI Lite top-up: this statement lists each payment made from UPI Lite, so adding it would count the money twice."
+# A bank row is a top-up when UPI Lite is who was paid: it is the whole payee (a long number may follow), not a remark
+_LITE_PAYEE = re.compile(r"(?i)\s*(?:(?:top[\s-]*up|load)(?:\s+to)?\s+)?upi\s*li\s*te(?:\s*(?:top[\s-]*up|load))?(?=\s*$|\s+\d{6})")
+_UPI_PAYEE = re.compile(r"(?i)\bupi/(?:dr|cr|p2[am])/\d+/([^/]*)")
+_LITE_BANK_SKIP = ("A UPI Lite top-up: the payments made from UPI Lite are on your Google Pay statement, "
+                   "so adding it would count the money twice.")
 
 
 def _same(a, b) -> bool:
@@ -197,6 +204,10 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
     for ref in db.exec(select(Reference).where(Reference.orphan_since.is_(None))).all():
         by_ref.setdefault(ref.norm, []).append(ref)
     rules = db.exec(select(ImportRule).order_by(ImportRule.position, ImportRule.id)).all()
+    # Before anything reads the names: statements uploaded earlier still carry a wrong "UPI Lite"
+    for r in todo:
+        if r.filled.get("action") != "user" and (only is None or r.id in only):
+            _restore_payee(r)
     shim = [SimpleNamespace(name=r.name or r.raw_name, type=r.type) for r in todo]
     past = past_choices(db, shim)
     taken_tx: set[str] = set()
@@ -227,6 +238,17 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
         if r.import_ref and db.exec(select(Transaction.id).where(Transaction.import_ref == r.import_ref)).first():
             r.status, r.action, r.reason = "skipped", "skip", "Already added by an earlier import."
             continue
+        # A Google Pay statement also lists every payment made from UPI Lite, so its top-ups are left out. The status stays
+        # "new" (it is not in Wally), so the person can still choose Add.
+        if st.parser == "googlepay_pdf" and _is_lite_topup(r):
+            _as_lite_topup(r, _LITE_TOPUP_SKIP)
+            continue
+        # A bank's top-up is left out too, as those payments come from the Google Pay statement. With one wallet account it
+        # is still suggested as a move to that wallet.
+        if st.parser != "googlepay_pdf" and r.direction == "out" and _is_bank_lite_topup(r) \
+                and sum(a.kind == "wallet" and not a.archived and a.id != r.account_id for a in accounts) != 1:
+            _as_lite_topup(r, _LITE_BANK_SKIP)
+            continue
         hit = _find(r, cents, side, r.account_id, txs, moves, by_ref, known, covered_tx, covered_side, taken_tx, taken_side, db)
         if hit and hit[2] == "matched":
             _take(r, hit, side, taken_tx, taken_side)
@@ -239,6 +261,58 @@ def rematch(db: Session, st, rows: list[StatementRow], accounts: list[Account], 
             _take(r, hit, side, taken_tx, taken_side)
             continue
         _fill(r, rules, past, acct, accounts, friends, db)
+
+
+def _is_lite_topup(r) -> bool:
+    """By the payment's first line only: a payment made from UPI Lite names it on the account line, not there.
+    Not by the name: the reader drops "UPI" from it."""
+    return bool(_LITE_TOPUP.search(r.raw.split(" | ")[0]))
+
+
+def _is_bank_lite_topup(r) -> bool:
+    """The payee of a UPI narration, or else a whole field of the row, is UPI Lite itself."""
+    for field in _without_account(r).split(" | "):
+        upi = _UPI_PAYEE.search(field)
+        if _LITE_PAYEE.match(upi.group(1) if upi else field):
+            return True
+    return False
+
+
+def _as_lite_topup(r, reason: str) -> None:
+    """Left out, under its own name. A transfer suggested for it by an earlier version is dropped; the person's own choices stay."""
+    f = dict(r.filled)
+    if f.get("name") != "user":
+        r.name = "UPI Lite"
+    r.filled = f
+    _drop_suggested_transfer(r)
+    r.action, r.reason = "skip", reason
+
+
+def _drop_suggested_transfer(r) -> None:
+    """Only what is still marked `suggest`: what the person chose stays."""
+    f = dict(r.filled)
+    if f.get("type") == "suggest":
+        r.type, f["type"] = "income" if r.direction == "in" else "expense", "file"
+    if f.get("other") == "suggest":
+        r.other_account = r.other_friend = None
+        f.pop("other")
+    if f.get("settles") == "suggest":
+        r.settles = None
+        f.pop("settles")
+    r.filled = f
+
+
+def _without_account(r) -> str:
+    """The original text without the account that paid ("Paid by UPI Lite | Bank 1234"), which says nothing about what
+    the payment was for."""
+    return r.raw.replace(r.account_hint, "") if r.account_hint else r.raw
+
+
+def _restore_payee(r) -> None:
+    """An earlier version named every payment made from UPI Lite "UPI Lite". Never a name the person typed."""
+    if r.name == "UPI Lite" and r.filled.get("name") == "file" and not _LITE.search(f"{r.raw_name} {_without_account(r)}"):
+        r.name = r.raw_name   # already cleaned by the reader: the same name a new upload gives
+        _drop_suggested_transfer(r)   # suggested because of that name; a new one is worked out if it still fits
 
 
 def _take(r, hit, side, taken_tx, taken_side) -> None:
@@ -346,7 +420,7 @@ def _fill(r, rules, past, acct, accounts, friends, db) -> None:
     if r.direction in ("in", "out") and f.get("type") != "user":
         r.type = "income" if r.direction == "in" else "expense"
         f["type"] = "check" if f.get("type") == "check" else "file"   # "check": the person's own type was overruled, till they look
-    text = f"{r.raw_name} {r.raw}"
+    text = f"{r.raw_name} {_without_account(r)}"
     if f.get("type") != "user" and f.get("other") != "user" and r.direction in ("in", "out"):
         _suggest_transfer(r, f, text, acct, accounts, friends, db)
     r.filled = f
@@ -447,7 +521,7 @@ def decide(rows: list[StatementRow], accounts_exist: bool, friends: set[str]) ->
     for r in rows:
         if r.filled.get("action") == "user":
             continue
-        if r.status == "new":
+        if r.status == "new" and r.action != "skip":   # "skip" here: left out by rematch (a UPI Lite top-up)
             r.action = "" if attention(r, accounts_exist, friends) else "add"
         elif r.status == "possible":
             r.action = ""

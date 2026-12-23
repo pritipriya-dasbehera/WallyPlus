@@ -869,3 +869,145 @@ def test_a_category_typed_on_a_possible_row_survives_a_rematch(client):
     client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"category": "Mine"})
     got = client.put(f"/statements/{st['id']}/rows/{atm['id']}", json={"amount": "5001.00"}).json()["row"]
     assert got["category"] == "Mine" and got["filled"]["category"] == "user"
+
+
+# ---------- Google Pay and UPI Lite ----------
+def _gpay(client, monkeypatch):
+    """A Google Pay statement read by the real plugin from an invented page. The uploaded bytes only have to be a PDF."""
+    from api.routers import statements as router
+    from api.services.statements import registry
+    from api.services.statements.parsers.googlepay_pdf.test_parser import doc
+    rows = [("17", "Nov,", "2025", "Paid to", "Green Grocer", "₹250.50", "09:41 AM", "412345678901", "by", "UPI Lite | Example Bank", "5678"),
+            ("10", "Nov,", "2025", "Top-up to", "UPI Lite", "₹500", "10:00 AM", "412345678904", "by", "Example Bank", "5678")]
+    monkeypatch.setattr(router, "read_statement", lambda *a, **k: registry.parse(doc(rows, sent="₹250.50", received="₹0")))
+    bank = account(client, "Bank", last4="5678")
+    account(client, "Purse", kind="wallet")   # one wallet: the case where a transfer to it was suggested
+    expense(client, name="Green Grocer", category="Vegetables", amount="12.00", date="2025-09-01")
+    r = up(client, kit.pdf_bytes(), "gpay.pdf")
+    assert r.status_code == 200, r.text
+    assert r.json()["parser"] == "googlepay_pdf"
+    return r.json(), bank
+
+
+def test_a_google_pay_payment_from_upi_lite_keeps_its_payee(client, monkeypatch):
+    st, bank = _gpay(client, monkeypatch)
+    row = st["rows_list"][0]
+    assert (row["name"], row["type"], row["account_id"], row["other_account"]) == ("Green Grocer", "expense", bank["id"], None)
+    assert (row["category"], row["filled"]["category"], row["action"], row["attention"]) == ("Vegetables", "past", "add", [])
+
+
+def test_a_google_pay_top_up_to_upi_lite_is_skipped_and_not_committed(client, monkeypatch):
+    st, _ = _gpay(client, monkeypatch)
+    top = st["rows_list"][1]
+    assert (top["status"], top["action"], top["attention"]) == ("new", "skip", [])
+    assert top["name"] == "UPI Lite"
+    assert top["reason"].startswith("A UPI Lite top-up: this statement lists")
+    assert st["counts"]["add"] == 1 and st["counts"]["transfers"] == 0 and st["counts"]["attention"] == 0
+    before = ledger_count(client)
+    assert client.post(f"/statements/{st['id']}/commit").status_code == 200
+    assert ledger_count(client) == before + 1 and client.get("/transfers").json() == []
+
+
+def test_add_chosen_on_a_skipped_top_up_stays_and_is_committed(client, monkeypatch):
+    st, bank = _gpay(client, monkeypatch)
+    row = client.put(f"/statements/{st['id']}/rows/{st['rows_list'][1]['id']}", json={"action": "add"}).json()["row"]
+    assert (row["action"], row["attention"]) == ("add", [])
+    again = client.put(f"/statements/{st['id']}", json={"account_map": {"Example Bank 5678": bank["id"]}}).json()   # a full rematch
+    assert again["rows_list"][1]["action"] == "add"
+    before = ledger_count(client)
+    assert client.post(f"/statements/{st['id']}/commit").status_code == 200
+    assert ledger_count(client) == before + 2
+
+
+def test_decide_later_skips_a_top_up_again(client, monkeypatch):
+    st, _ = _gpay(client, monkeypatch)
+    url = f"/statements/{st['id']}/rows/{st['rows_list'][1]['id']}"
+    assert client.put(url, json={"action": "add"}).json()["row"]["action"] == "add"
+    row = client.put(url, json={"action": ""}).json()["row"]
+    assert row["action"] == "skip" and "action" not in row["filled"]
+
+
+def _full_rematch(client, st, bank):
+    r = client.put(f"/statements/{st['id']}", json={"account_map": {"Example Bank 5678": bank["id"]}})
+    assert r.status_code == 200, r.text
+    return r.json()["rows_list"]
+
+
+def test_a_statement_from_before_the_fix_is_put_right_by_a_rematch(client, monkeypatch):
+    st, bank = _gpay(client, monkeypatch)
+    wallet = next(a for a in client.get("/accounts").json() if a["kind"] == "wallet")
+    con = sqlite3.connect(database.DB_PATH)
+    try:   # as the earlier version left both rows: named "UPI Lite" and suggested as a move to the wallet
+        for row in st["rows_list"]:
+            con.execute("UPDATE statementrow SET name = 'UPI Lite', type = 'transfer', other_account = ?, category = '', action = '', filled = ? WHERE id = ?",
+                        (wallet["id"], '{"name": "file", "type": "suggest", "other": "suggest"}', row["id"]))
+        con.commit()
+    finally:
+        con.close()
+    paid, top = _full_rematch(client, st, bank)
+    assert (paid["name"], paid["type"], paid["other_account"], paid["category"], paid["action"]) == ("Green Grocer", "expense", None, "Vegetables", "add")
+    assert (top["name"], top["type"], top["other_account"], top["action"], top["attention"]) == ("UPI Lite", "expense", None, "skip", [])
+    assert "other" not in top["filled"] and top["filled"]["type"] == "file"
+
+
+def test_a_typed_name_survives_a_rematch(client, monkeypatch):
+    st, bank = _gpay(client, monkeypatch)
+    for row, name in zip(st["rows_list"], ("UPI Lite", "My top-up")):   # a typed "UPI Lite" is the person's own too
+        assert client.put(f"/statements/{st['id']}/rows/{row['id']}", json={"name": name}).status_code == 200
+    paid, top = _full_rematch(client, st, bank)
+    assert (paid["name"], top["name"], top["action"]) == ("UPI Lite", "My top-up", "skip")
+
+
+# the last one as a bank wraps it in the middle of the word
+BANK_TOPUPS = ["Top-up to UPI Lite", "UPI LITE TOPUP", "WDL TFR UPI/DR/412345678999/UPILI TE 0000000000000 AT 00000 SOMEWHERE"]
+
+
+def _bank(client, text, debit="500.00", credit="", balance="9,500.00"):
+    a = account(client, "Bank")
+    r = up(client, kit.csv_bytes([("01/03/2025", text, debit, credit, balance)]), account_id=a["id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["parser"] != "googlepay_pdf"
+    return r.json()
+
+
+@pytest.mark.parametrize("text", BANK_TOPUPS)
+def test_a_bank_top_up_to_upi_lite_is_skipped_and_not_committed(client, text):
+    st = _bank(client, text)
+    row = st["rows_list"][0]
+    assert (row["name"], row["status"], row["action"], row["attention"]) == ("UPI Lite", "new", "skip", [])
+    assert row["reason"].startswith("A UPI Lite top-up: the payments made from UPI Lite are on your Google Pay statement")
+    assert st["counts"]["add"] == 0 and st["counts"]["attention"] == 0
+    before = ledger_count(client)
+    assert client.post(f"/statements/{st['id']}/commit").status_code == 200
+    assert ledger_count(client) == before
+
+
+def test_add_chosen_on_a_bank_top_up_survives_a_rematch(client):
+    st = _bank(client, BANK_TOPUPS[2])
+    url = f"/statements/{st['id']}/rows/{st['rows_list'][0]['id']}"
+    assert client.put(url, json={"action": "add"}).json()["row"]["action"] == "add"
+    again = client.put(f"/statements/{st['id']}", json={"account_id": st["account_id"]}).json()   # a full rematch
+    assert again["rows_list"][0]["action"] == "add"
+    before = ledger_count(client)
+    assert client.post(f"/statements/{st['id']}/commit").status_code == 200
+    assert ledger_count(client) == before + 1
+
+
+def test_money_back_from_upi_lite_is_not_skipped(client):
+    row = _bank(client, "UPI/CR/412345678999/UPILITE", "", "500.00", "10,500.00")["rows_list"][0]
+    assert row["direction"] == "in" and row["action"] != "skip"
+
+
+@pytest.mark.parametrize("text", ["UPI/DR/412345678999/CORNER CAFE/c@ybl/Paid by UPI Lite", "UPI/DR/412345678999/CORNER CAFE/UPI Lite",
+                                  "Corner Cafe paid by UPI Lite", "UPI Lite Corner Cafe"])
+def test_a_payment_that_only_mentions_upi_lite_is_not_skipped(client, text):
+    row = _bank(client, text)["rows_list"][0]
+    assert row["action"] != "skip" and "top-up:" not in row["reason"]
+
+
+@pytest.mark.parametrize("text", BANK_TOPUPS)
+def test_a_bank_top_up_with_one_wallet_is_still_suggested_as_a_move(client, text):
+    wallet = account(client, "Purse", kind="wallet")
+    row = _bank(client, text)["rows_list"][0]
+    assert (row["name"], row["type"], row["other_account"]) == ("UPI Lite", "transfer", wallet["id"])
+    assert row["action"] == "" and "confirm" in row["attention"]
