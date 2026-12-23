@@ -190,6 +190,14 @@ async function confirmType(r) {
   try { const out = await PUT("/statements/" + id + "/rows/" + r.id, b); Object.assign(r, out.row); await load(true); } catch (e) { errorToast({ message: ST.say(e) }); }
 }
 
+/* Skip (or Undo, for a row the person skipped) in one click; rows already in Wally get none */
+function skipBtn(r, cls) {
+  const undo = r.action === "skip" && r.filled.action === "user";
+  if (!undo && (r.status === "skipped" || r.action === "skip")) return "";
+  const label = esc(t(undo ? "Undo" : "Skip"));
+  return '<button type="button" class="' + cls + '" data-skip="' + esc(r.id) + '" data-to="' + (undo ? "" : "skip") + '" aria-label="' + label + '">' + label + "</button> ";
+}
+
 /* A table row: cells that are fields. A field is not rebuilt while it has the focus (patch) */
 function tr(r) {
   const done = S.status === "done", dis = done ? " disabled" : "";
@@ -204,7 +212,7 @@ function tr(r) {
       : '<input data-f="category" list="st-cats" value="' + esc(r.category || "") + '" placeholder="' + esc(t("Uncategorised")) + '" aria-label="' + esc(t("Category")) + '"' + dis + ">") + "</td>" +
     '<td class="st-s"><span class="st-state">' + esc(statusText(r)) + "</span>" + stAI.mark(r) + '<small class="st-why">' + esc(why(r)) + '</small><span class="st-sv" data-sv></span>' +
     (done ? "" : (r.filled.type === "suggest" || r.filled.type === "check" ? '<button type="button" class="w-link" data-confirm="' + esc(r.id) + '">' + esc(t("Confirm")) + "</button> " : "") +
-      '<button type="button" class="w-link" data-more="' + esc(r.id) + '">' + esc(t("More")) + "</button>") + "</td></tr>";
+      skipBtn(r, "w-link") + '<button type="button" class="w-link" data-more="' + esc(r.id) + '">' + esc(t("More")) + "</button>") + "</td></tr>";
 }
 function table() {
   const rows = visible(), shown = rows.slice(0, limit);
@@ -214,10 +222,13 @@ function table() {
     "</th><th>" + esc(t("To record as")) + "</th></tr></thead><tbody>" + shown.map(tr).join("") + '</tbody></table><datalist id="st-cats">' + cats + "</datalist></div>" +
     (rows.length > shown.length ? '<button type="button" class="w-link ac-more" data-act="more">' + esc(t("Show {n} more", { n: Math.min(PAGE, rows.length - shown.length) })) + "</button>" : "");
 }
+function cardHtml(r) {
+  const done = S.status === "done";
+  return '<div class="st-cardw' + (needs(r) ? " warn" : "") + (r.action === "skip" ? " skip" : "") + '" data-cardw="' + esc(r.id) + '"><button type="button" class="w-li st-card" data-card="' + esc(r.id) + '"><div><h6>' + esc(r.name || r.raw) + stAI.mark(r) + "</h6><p>" + esc(dlab(r.date)) + " · " + esc([statusText(r), why(r)].filter(Boolean).join(" · ")) +
+    '</p><small class="st-raw">' + esc(r.raw) + '</small></div><span class="w-amt amt' + (r.direction === "in" ? " pos" : "") + '">' + esc(dirMark(r) + money(r.amount)) + "</span></button>" + (done ? "" : skipBtn(r, "w-link st-cskip")) + "</div>";
+}
 function cards() {
-  const rows = visible().slice(0, limit);
-  return '<div class="st-cards">' + rows.map((r) => '<button type="button" class="w-li st-card' + (needs(r) ? " warn" : "") + (r.action === "skip" ? " skip" : "") + '" data-card="' + esc(r.id) + '"><div><h6>' + esc(r.name || r.raw) + stAI.mark(r) + "</h6><p>" + esc(dlab(r.date)) + " · " + esc([statusText(r), why(r)].filter(Boolean).join(" · ")) +
-    '</p><small class="st-raw">' + esc(r.raw) + '</small></div><span class="w-amt amt' + (r.direction === "in" ? " pos" : "") + '">' + esc(dirMark(r) + money(r.amount)) + "</span></button>").join("") + "</div>";
+  return '<div class="st-cards">' + visible().slice(0, limit).map(cardHtml).join("") + "</div>";
 }
 
 function addBar() {
@@ -285,8 +296,8 @@ function patch(r) {
       }
     }
   }
-  const card = root.querySelector('[data-card="' + CSS.escape(r.id) + '"]');
-  if (card) card.outerHTML = cards().match(new RegExp('<button[^>]*data-card="' + r.id + '"[\\s\\S]*?</button>'))?.[0] || card.outerHTML;
+  const card = root.querySelector('[data-cardw="' + CSS.escape(r.id) + '"]');
+  if (card) card.outerHTML = cardHtml(r);
 }
 function patchTop() {
   if (!root) return;
@@ -382,7 +393,7 @@ document.addEventListener("keyup", (ev) => { shiftHeld = ev.shiftKey; });
 
 async function onClick(ev) {
   shiftHeld = ev.shiftKey;
-  const b = ev.target.closest("[data-act],[data-filter],[data-answer],[data-order],[data-bulk],[data-more],[data-confirm],[data-card],[data-jump],[data-same],[data-unread-row],[data-unread-x],[data-newacct],[data-ai]");
+  const b = ev.target.closest("[data-act],[data-filter],[data-answer],[data-order],[data-bulk],[data-more],[data-confirm],[data-skip],[data-card],[data-jump],[data-same],[data-unread-row],[data-unread-x],[data-newacct],[data-ai]");
   if (!b) return;
   const d = b.dataset;
   if (d.filter) { filter = d.filter; limit = PAGE; return render(true); }
@@ -390,6 +401,7 @@ async function onClick(ev) {
   if (d.order) return put({ date_order: d.order });
   if (d.jump) { filter = "all"; limit = 1e9; render(); const el = root.querySelector('[data-id="' + CSS.escape(d.jump) + '"]'); if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); } return; }
   if (d.more) return sheet(byId(d.more));
+  if (d.skip) return save(d.skip, { action: d.to }, { reload: true });
   if (d.confirm) return confirmType(byId(d.confirm));
   if (d.card) return sheet(byId(d.card));
   if (d.same) { const s = same; same = null; if (d.same === "yes" && s) await bulkApply(s.ids, s.field === "name" ? { name: s.value } : { category: s.value }); else root.querySelector(".st-same")?.remove(); return; }

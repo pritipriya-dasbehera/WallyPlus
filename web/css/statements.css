@@ -40,9 +40,12 @@
 .st-fs{display:grid;grid-template-columns:1fr 110px;align-items:center;gap:8px}
 .w-sfield.st-check{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .st-cards{display:none}
-.st-card{width:100%;text-align:start;grid-template-columns:minmax(0,1fr) auto;gap:12px;background:var(--w-panel);border:0;color:inherit;font:inherit}
-.st-card.warn{box-shadow:inset 3px 0 var(--w-bad)}
-.st-card.skip{opacity:.55}
+.st-cardw{display:flex;align-items:center;background:var(--w-panel)}
+.st-card{flex:1;min-width:0;text-align:start;grid-template-columns:minmax(0,1fr) auto;gap:12px;background:transparent;border:0;color:inherit;font:inherit}
+.st-cardw.warn{box-shadow:inset 3px 0 var(--w-bad)}
+.st-cardw.skip{opacity:.55}
+.st-cardw .st-card.w-li{padding-top:9px}
+.st-cskip{min-height:44px;padding-inline:12px;flex:none;font-size:var(--fs-foot)}
 .st-card h6{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-map th select{width:100%}
 .st-map tr.hd td{font-weight:600}
